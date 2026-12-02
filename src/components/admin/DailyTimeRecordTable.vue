@@ -2348,7 +2348,8 @@ function computeRowMissingSlots(row) {
     row.isAbsent ||
     row.isHoliday ||
     row.isOnLeave ||
-    row.mergedWholeDayRemark
+    row.mergedWholeDayRemark ||
+    row.isPendingFuture
   ) {
     return []
   }
@@ -2529,6 +2530,8 @@ function buildSheetForMonth(year, month, startDay, endDay, recordsMap) {
   const clampedStart = Math.max(1, Math.min(maxDays, startDay))
   const clampedEnd = Math.max(clampedStart, Math.min(maxDays, endDay))
   const periodDisplayLabel = `${monthName} ${clampedStart} - ${clampedEnd}`
+  const now = new Date()
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
 
   const rows = []
   for (let d = 1; d <= 31; d++) {
@@ -2542,6 +2545,7 @@ function buildSheetForMonth(year, month, startDay, endDay, recordsMap) {
         isSunday: false,
         hasAnyPunch: false,
         isAbsent: false,
+        isPendingFuture: false,
         isHoliday: false,
         isOnLeave: false,
         isOnLeaveAm: false,
@@ -2602,6 +2606,14 @@ function buildSheetForMonth(year, month, startDay, endDay, recordsMap) {
         typeof record.adjusted_slots === 'object' &&
         !Array.isArray(record.adjusted_slots))
 
+    const isFutureDate = dateStr > todayStr
+    const isPendingFuture =
+      (isFutureDate || rawStatus === 'PENDING') &&
+      !hasAnyPunch &&
+      !record?.is_adjusted &&
+      !record?.adjustment_remarks &&
+      !isCellLevelOverride
+
     if (isInCutoff) {
       if (rawStatus === 'HOLIDAY' || record?.is_holiday) {
         isHoliday = true
@@ -2628,7 +2640,7 @@ function buildSheetForMonth(year, month, startDay, endDay, recordsMap) {
       ) {
         isCustomRemark = true
         customRemark = record?.adjustment_remarks || record?.status || ''
-      } else if (!isWeekend) {
+      } else if (!isWeekend && !isPendingFuture) {
         if (
           rawStatus === 'ABSENT' ||
           (!hasAnyPunch &&
@@ -2642,7 +2654,13 @@ function buildSheetForMonth(year, month, startDay, endDay, recordsMap) {
     }
 
     const hasWork =
-      isInCutoff && !isWeekend && !isAbsent && !isOnLeave && !isHoliday && !isCustomRemark
+      isInCutoff &&
+      !isWeekend &&
+      !isAbsent &&
+      !isOnLeave &&
+      !isHoliday &&
+      !isCustomRemark &&
+      !isPendingFuture
 
     const amArrival = formatSlotPunch(
       record?.am_arrival,
@@ -2706,6 +2724,7 @@ function buildSheetForMonth(year, month, startDay, endDay, recordsMap) {
       isSunday,
       hasAnyPunch,
       isAbsent,
+      isPendingFuture,
       isHoliday,
       holidayName,
       isOnLeave,

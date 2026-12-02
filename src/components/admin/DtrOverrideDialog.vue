@@ -566,10 +566,10 @@ async function submitOverride() {
       })
     }
 
-    let amArr = formatTo12Hour(props.dtr?.am_arrival) || null
-    let amDep = formatTo12Hour(props.dtr?.am_departure) || null
-    let pmArr = formatTo12Hour(props.dtr?.pm_arrival) || null
-    let pmDep = formatTo12Hour(props.dtr?.pm_departure) || null
+    let amArr = props.dtr?.am_arrival || null
+    let amDep = props.dtr?.am_departure || null
+    let pmArr = props.dtr?.pm_arrival || null
+    let pmDep = props.dtr?.pm_departure || null
 
     const finalRmk = slotRemark.value === 'OTHERS'
       ? (slotCustomRemark.value.trim() || 'OTHERS')
@@ -618,8 +618,8 @@ async function submitOverride() {
       am_departure: amDep,
       pm_arrival: pmArr,
       pm_departure: pmDep,
-      ot_arrival: formatTo12Hour(props.dtr?.ot_arrival) || null,
-      ot_departure: formatTo12Hour(props.dtr?.ot_departure) || null,
+      ot_arrival: props.dtr?.ot_arrival || null,
+      ot_departure: props.dtr?.ot_departure || null,
       remark: finalRmk || null,
       adjusted_slots: Object.keys(adjustedMap).length > 0 ? adjustedMap : null,
     }
