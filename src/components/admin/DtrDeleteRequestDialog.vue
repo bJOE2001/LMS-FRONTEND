@@ -30,22 +30,11 @@
           <span class="text-caption text-weight-bold text-white ellipsis" style="opacity: 0.95">
             {{
               matchingPendingDeleteRequest
-                ? `Delete Request Pending — ${activeScopeHeaderLabel}`
+                ? `Pending Request — ${activeScopeHeaderLabel}`
                 : `Request Deletion — ${activeScopeHeaderLabel}`
             }}
           </span>
         </div>
-
-        <q-btn
-          flat
-          round
-          dense
-          icon="close"
-          color="white"
-          aria-label="Close dialog"
-          :disable="deleteSubmitting || cancellingDelete"
-          @click="closeDialog"
-        />
       </div>
 
       <q-card-section class="popup-body bg-white">
@@ -103,9 +92,9 @@
               <table class="delete-entries-table">
                 <thead>
                   <tr>
-                    <th>Time Slot</th>
-                    <th>Recorded Entry</th>
-                    <th class="text-right">Source</th>
+                    <th>Time</th>
+                    <th>Entry</th>
+                    <th class="text-right">Type</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -139,6 +128,22 @@
               Reason for Deletion <span class="text-negative text-weight-bolder">*</span>
             </span>
           </div>
+          <div class="row items-center q-gutter-xs q-mb-sm wrap">
+            <q-chip
+              v-for="preset in quickReasonPresets"
+              :key="preset"
+              clickable
+              dense
+              size="sm"
+              :outline="deleteReason.trim() !== preset"
+              :color="deleteReason.trim() === preset ? 'red-8' : 'grey-7'"
+              :text-color="deleteReason.trim() === preset ? 'white' : 'grey-8'"
+              class="q-my-none"
+              @click="deleteReason = preset"
+            >
+              {{ preset }}
+            </q-chip>
+          </div>
           <q-input
             ref="deleteReasonRef"
             v-model="deleteReason"
@@ -155,7 +160,7 @@
             ]"
             lazy-rules="ondemand"
             hide-bottom-space
-            placeholder="Enter reason for requesting deletion (e.g. Wrong biometric tap, incorrect override)..."
+            placeholder="Or type a brief reason..."
             class="bg-white"
           />
           <div class="delete-helper-note row items-center no-wrap q-gutter-x-xs q-mt-sm">
@@ -265,12 +270,30 @@ const deleteReasonRef = ref(null)
 const deleteSubmitting = ref(false)
 const cancellingDelete = ref(false)
 
-const applyScopeOptions = [
-  { label: 'Selected Cell', value: 'single' },
-  { label: 'Morning (AM)', value: 'am' },
-  { label: 'Afternoon (PM)', value: 'pm' },
-  { label: 'Whole Day', value: 'whole' },
+const quickReasonPresets = [
+  'Wrong biometric tap',
+  'Duplicate scan',
+  'Wrong manual entry',
+  'Accidental log',
 ]
+
+function hasScopeEntries(scope) {
+  const dtr = props.dtr
+  if (!dtr) return false
+  const adjusted = dtr.adjusted_slots
+  return getSlotsForScope(scope, activeSlot.value).some((s) => {
+    const rawTime = formatTo12Hour(dtr?.[s])
+    const rmk = getSlotNonTimeRemark(adjusted, s)
+    return Boolean(rawTime || rmk)
+  })
+}
+
+const applyScopeOptions = computed(() => [
+  { label: 'This Entry Only', value: 'single', disable: !hasScopeEntries('single') },
+  { label: 'Morning (AM)', value: 'am', disable: !hasScopeEntries('am') },
+  { label: 'Afternoon (PM)', value: 'pm', disable: !hasScopeEntries('pm') },
+  { label: 'Whole Day', value: 'whole', disable: !hasScopeEntries('whole') },
+])
 
 const slotTabs = [
   { key: 'am_arrival', label: 'Morning Arrival (A.M. In)', shortLabel: 'AM In' },
@@ -284,10 +307,10 @@ const activeSlotMeta = computed(() => {
 })
 
 const activeScopeHeaderLabel = computed(() => {
-  if (applyScope.value === 'whole') return 'Whole Day (All Slots)'
-  if (applyScope.value === 'am') return 'Whole Morning (AM In & Out)'
-  if (applyScope.value === 'pm') return 'Whole Afternoon (PM In & Out)'
-  return activeSlotMeta.value.label
+  if (applyScope.value === 'whole') return 'Whole Day'
+  if (applyScope.value === 'am') return 'Morning (AM)'
+  if (applyScope.value === 'pm') return 'Afternoon (PM)'
+  return activeSlotMeta.value.shortLabel
 })
 
 function hasRealPunch(val) {
@@ -405,7 +428,7 @@ const deletableSlotSummaries = computed(() => {
       label: getSlotShortLabel(s),
       displayValue: rmk || rawTime,
       source: isBio ? 'biometric' : 'override',
-      sourceLabel: isBio ? 'Biometric' : 'Manual Override',
+      sourceLabel: isBio ? 'Fingerprint' : 'Manual',
     })
   })
   return list

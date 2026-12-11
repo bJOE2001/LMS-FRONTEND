@@ -84,7 +84,13 @@
                   @click="slotTime = ''"
                 />
                 <q-icon name="schedule" size="18px" class="cursor-pointer text-green-9">
-                  <q-popup-proxy cover transition-show="scale" transition-hide="scale">
+                  <q-popup-proxy
+                    anchor="bottom left"
+                    self="top left"
+                    :offset="[0, 4]"
+                    transition-show="scale"
+                    transition-hide="scale"
+                  >
                     <q-time v-model="slotTime" mask="h:mm A" color="green-9" />
                   </q-popup-proxy>
                 </q-icon>
@@ -107,12 +113,12 @@
               emit-value
               map-options
               :options="remarkOptionsList"
+              :display-value="selectedRemarkDisplayLabel"
               :loading="loadingRemarks"
               :disable="hasLockedBiometricSlot"
               :rules="[val => !!val || 'Reason / Remarks is required']"
               lazy-rules="ondemand"
               hide-bottom-space
-              placeholder="Select Reason"
               class="popup-select-input"
               @update:model-value="onRemarkSelected"
             />
@@ -220,12 +226,16 @@ const slotTime = ref('')
 const slotRemark = ref(null)
 const slotCustomRemark = ref('')
 
-const applyScopeOptions = [
-  { label: 'Selected Cell', value: 'single' },
-  { label: 'Morning (AM)', value: 'am' },
-  { label: 'Afternoon (PM)', value: 'pm' },
-  { label: 'Whole Day', value: 'whole' },
-]
+function isScopeLocked(scope) {
+  return getSlotsForScope(scope, activeSlot.value).some((s) => isBiometricSlot(props.dtr, s))
+}
+
+const applyScopeOptions = computed(() => [
+  { label: 'This Entry Only', value: 'single', disable: isScopeLocked('single') },
+  { label: 'Morning (AM)', value: 'am', disable: isScopeLocked('am') },
+  { label: 'Afternoon (PM)', value: 'pm', disable: isScopeLocked('pm') },
+  { label: 'Whole Day', value: 'whole', disable: isScopeLocked('whole') },
+])
 
 const slotTabs = [
   { key: 'am_arrival', label: 'Morning Arrival (A.M. In)', shortLabel: 'AM In' },
@@ -239,23 +249,29 @@ const activeSlotMeta = computed(() => {
 })
 
 const activeScopeHeaderLabel = computed(() => {
-  if (applyScope.value === 'whole') return 'Whole Day (All Slots)'
-  if (applyScope.value === 'am') return 'Whole Morning (AM In & Out)'
-  if (applyScope.value === 'pm') return 'Whole Afternoon (PM In & Out)'
-  return activeSlotMeta.value.label
+  if (applyScope.value === 'whole') return 'Whole Day'
+  if (applyScope.value === 'am') return 'Morning (AM)'
+  if (applyScope.value === 'pm') return 'Afternoon (PM)'
+  return activeSlotMeta.value.shortLabel
 })
 
 const mergedHintText = computed(() => {
   if (applyScope.value === 'whole') {
-    return 'Applies remark across all 4 merged slots for the whole day (no time entry).'
+    return 'Applies to all 4 entries for the whole day (no time needed).'
   }
   if (applyScope.value === 'am') {
-    return 'Applies remark across merged AM In & AM Out cells (no time entry).'
+    return 'Applies to both AM In & AM Out (no time needed).'
   }
   if (applyScope.value === 'pm') {
-    return 'Applies remark across merged PM In & PM Out cells (no time entry).'
+    return 'Applies to both PM In & PM Out (no time needed).'
   }
   return ''
+})
+
+const selectedRemarkDisplayLabel = computed(() => {
+  if (!slotRemark.value) return 'Select Reason...'
+  const found = remarkOptionsList.value.find((o) => o.value === slotRemark.value)
+  return found ? found.label : slotRemark.value
 })
 
 // Dynamic options loaded from System Remarks Library (tblDtrRemarks) - strictly required remarks

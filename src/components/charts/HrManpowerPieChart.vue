@@ -4,16 +4,14 @@
       <!-- Header -->
       <div class="manpower-header">
         <div class="manpower-header__left">
-          <div class="manpower-header__title-row">
-            <span class="manpower-header__icon" aria-hidden="true">
-              <q-icon name="groups" size="18px" />
-            </span>
-            <div>
-              <div class="manpower-header__title">Daily Manpower</div>
-              <div class="manpower-header__date">
-                <q-icon name="event" size="13px" class="q-mr-xs" />
-                <span>Snapshot for {{ currentDateLabel || 'Today' }}</span>
-              </div>
+          <span class="manpower-header__icon" aria-hidden="true">
+            <q-icon name="groups" size="18px" />
+          </span>
+          <div class="min-width-0">
+            <div class="manpower-header__title">Daily Manpower</div>
+            <div class="manpower-header__date">
+              <q-icon name="event" size="13px" class="q-mr-xs" />
+              <span class="ellipsis">Snapshot for {{ currentDateLabel || 'Today' }}</span>
             </div>
           </div>
         </div>
@@ -26,41 +24,56 @@
         </div>
       </div>
 
-      <!-- Content: Donut + Present / Absent / On Leave Cards -->
+      <!-- Content: Donut with Center Readout + Breakdown Metric Cards -->
       <div ref="chartRoot" class="manpower-body chart-loading-host">
         <div class="manpower-grid" :class="{ 'is-empty-loading': loading && !hasChartData }">
           <div class="manpower-donut-box">
             <q-no-ssr>
               <VueApexCharts
                 type="donut"
-                width="150"
-                height="150"
+                width="168"
+                height="168"
                 :options="manpowerChartOptions"
                 :series="manpowerChartSeries"
               />
             </q-no-ssr>
+            <div v-if="hasChartData" class="manpower-donut-center" aria-hidden="true">
+              <span class="manpower-donut-center__value tabular-nums">
+                {{ centerPresentPct }}%
+              </span>
+              <span class="manpower-donut-center__label">Present</span>
+            </div>
           </div>
 
           <div class="manpower-stats">
             <div
               v-for="item in statusBreakdownItems"
               :key="item.key"
-              class="manpower-stat-row"
-              :class="`manpower-stat-row--${item.variant}`"
+              class="manpower-stat-card"
+              :class="`manpower-stat-card--${item.variant}`"
             >
-              <div class="manpower-stat-row__main">
-                <span class="manpower-stat-row__label-wrap">
-                  <span class="manpower-stat-row__dot" aria-hidden="true" />
-                  <span class="manpower-stat-row__label">{{ item.label }}:</span>
+              <div class="manpower-stat-card__top">
+                <span class="manpower-stat-card__label-wrap">
+                  <q-icon
+                    :name="item.icon"
+                    size="15px"
+                    class="manpower-stat-card__icon"
+                    aria-hidden="true"
+                  />
+                  <span class="manpower-stat-card__label">{{ item.label }}</span>
                 </span>
-                <div class="manpower-stat-row__metrics">
-                  <span class="manpower-stat-row__count tabular-nums">
+                <div class="manpower-stat-card__metrics">
+                  <span class="manpower-stat-card__count tabular-nums">
                     {{ formatCount(item.count) }}
                   </span>
-                  <span class="manpower-stat-row__pct tabular-nums">
-                    {{ item.pctLabel }}%
-                  </span>
                 </div>
+              </div>
+
+              <div class="manpower-stat-card__track" aria-hidden="true">
+                <div
+                  class="manpower-stat-card__fill"
+                  :style="{ width: `${item.pctValue}%` }"
+                />
               </div>
             </div>
           </div>
@@ -121,6 +134,7 @@ let chartTitleCleanupObserver = null
 const $q = useQuasar()
 const isDark = computed(() => $q.dark.isActive)
 const chartTextColor = computed(() => (isDark.value ? '#d7e2ef' : '#526170'))
+const chartStrokeColor = computed(() => (isDark.value ? '#1b2330' : '#ffffff'))
 
 function removeNativeChartTitleTooltip() {
   if (!chartRoot.value) return
@@ -169,6 +183,10 @@ function clampPct(value) {
   return Math.min(Math.max(Number(value || 0), 0), 100)
 }
 
+const centerPresentPct = computed(() => {
+  return clampPct(normalizedSnapshot.value.presentPercentage).toFixed(2)
+})
+
 const statusBreakdownItems = computed(() => {
   const s = normalizedSnapshot.value
   return [
@@ -176,31 +194,39 @@ const statusBreakdownItems = computed(() => {
       key: 'present',
       label: 'Present',
       variant: 'present',
+      icon: 'check_circle',
       count: s.presentCount,
-      pctLabel: clampPct(s.presentPercentage).toFixed(1),
+      pctValue: s.presentCount > 0 ? Math.max(clampPct(s.presentPercentage), 2) : 0,
     },
     {
       key: 'absent',
       label: 'Absent',
       variant: 'absent',
+      icon: 'cancel',
       count: s.absentCount,
-      pctLabel: clampPct(s.absentPercentage).toFixed(1),
+      pctValue: s.absentCount > 0 ? Math.max(clampPct(s.absentPercentage), 2) : 0,
     },
     {
       key: 'onLeave',
       label: 'On Leave',
       variant: 'leave',
+      icon: 'event_busy',
       count: s.onLeaveCount,
-      pctLabel: clampPct(s.onLeavePercentage).toFixed(1),
+      pctValue: s.onLeaveCount > 0 ? Math.max(clampPct(s.onLeavePercentage), 2) : 0,
     },
   ]
 })
 
-const manpowerChartSeries = computed(() => [
-  normalizedSnapshot.value.presentCount,
-  normalizedSnapshot.value.absentCount,
-  normalizedSnapshot.value.onLeaveCount,
-])
+const manpowerChartSeries = computed(() => {
+  const rawSeries = [
+    normalizedSnapshot.value.presentCount,
+    normalizedSnapshot.value.absentCount,
+    normalizedSnapshot.value.onLeaveCount,
+  ]
+  const total = rawSeries.reduce((sum, val) => sum + val, 0)
+  const minSlice = total > 0 ? total * 0.025 : 0
+  return rawSeries.map((val) => (val > 0 ? Math.max(val, minSlice) : 0))
+})
 
 function formatCount(value) {
   return Number(value || 0).toLocaleString('en-US')
@@ -225,7 +251,8 @@ const manpowerChartOptions = computed(() => ({
     enabled: false,
   },
   stroke: {
-    width: 0,
+    width: 1.5,
+    colors: [chartStrokeColor.value],
   },
   legend: {
     show: false,
@@ -234,7 +261,7 @@ const manpowerChartOptions = computed(() => ({
     pie: {
       expandOnClick: false,
       donut: {
-        size: '62%',
+        size: '70%',
         labels: {
           show: false,
         },
@@ -243,14 +270,20 @@ const manpowerChartOptions = computed(() => ({
   },
   tooltip: {
     y: {
-      formatter: (countValue, options) => {
+      formatter: (_countValue, options) => {
+        const countByIndex = [
+          normalizedSnapshot.value.presentCount,
+          normalizedSnapshot.value.absentCount,
+          normalizedSnapshot.value.onLeaveCount,
+        ]
         const pctByIndex = [
           normalizedSnapshot.value.presentPercentage,
           normalizedSnapshot.value.absentPercentage,
           normalizedSnapshot.value.onLeavePercentage,
         ]
-        const pct = Number(pctByIndex[options.seriesIndex] || 0).toFixed(1)
-        return `${formatCount(countValue)} (${pct}%)`
+        const actualCount = countByIndex[options.seriesIndex] || 0
+        const pct = Number(pctByIndex[options.seriesIndex] || 0).toFixed(2)
+        return `${formatCount(actualCount)} (${pct}%)`
       },
     },
   },
@@ -287,6 +320,10 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.min-width-0 {
+  min-width: 0;
+}
+
 .manpower-card {
   display: flex;
   flex-direction: column;
@@ -301,31 +338,32 @@ onBeforeUnmount(() => {
   flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
-  padding: 12px 14px;
+  padding: 14px 16px;
 }
 
 .manpower-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding-bottom: 9px;
-  margin-bottom: 10px;
+  gap: 12px;
+  padding-bottom: 10px;
+  margin-bottom: 12px;
   border-bottom: 1px solid #f1f5f9;
 }
 
-.manpower-header__title-row {
+.manpower-header__left {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
+  min-width: 0;
 }
 
 .manpower-header__icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   border-radius: 8px;
   background-color: #dcfce7;
   color: #15803d;
@@ -333,25 +371,25 @@ onBeforeUnmount(() => {
 }
 
 .manpower-header__title {
-  font-size: 0.92rem;
+  font-size: 0.94rem;
   font-weight: 700;
   line-height: 1.2;
   color: #0f172a;
 }
 
 .manpower-header__date {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   font-size: 0.72rem;
   color: #64748b;
-  margin-top: 1px;
+  margin-top: 2px;
 }
 
 .manpower-total-pill {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  padding: 4px 10px;
+  padding: 5px 11px;
   border-radius: 8px;
   background-color: #f8fafc;
   border: 1px solid #e2e8f0;
@@ -368,17 +406,17 @@ onBeforeUnmount(() => {
 }
 
 .manpower-total-pill__value {
-  font-size: 0.96rem;
+  font-size: 1rem;
   font-weight: 800;
   color: #0f172a;
-  line-height: 1.15;
+  line-height: 1.2;
 }
 
 .manpower-body {
   flex: 1 1 auto;
   display: flex;
   align-items: center;
-  min-height: 152px;
+  min-height: 170px;
 }
 
 .manpower-grid {
@@ -395,9 +433,9 @@ onBeforeUnmount(() => {
 
 .manpower-donut-box {
   position: relative;
-  width: 150px;
-  height: 150px;
-  flex: 0 0 150px;
+  width: 168px;
+  height: 168px;
+  flex: 0 0 168px;
   overflow: visible;
   z-index: 2;
   display: flex;
@@ -405,89 +443,122 @@ onBeforeUnmount(() => {
   justify-content: center;
 }
 
+.manpower-donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.manpower-donut-center__value {
+  font-size: 1.25rem;
+  font-weight: 800;
+  line-height: 1.1;
+  color: #0f172a;
+  letter-spacing: -0.02em;
+}
+
+.manpower-donut-center__label {
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #64748b;
+  margin-top: 2px;
+}
+
 .manpower-stats {
-  flex: 0 1 230px;
-  min-width: 190px;
+  flex: 1 1 220px;
+  max-width: 265px;
+  min-width: 195px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 8px;
 }
 
-.manpower-stat-row {
+.manpower-stat-card {
   --stat-accent: #16a34a;
-  --stat-pill-bg: #dcfce7;
-  --stat-pill-fg: #15803d;
+  --stat-track-bg: #e2e8f0;
 
-  padding: 4px 0;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background-color: #f8fafc;
+  border: 1px solid #e2e8f0;
   display: flex;
   flex-direction: column;
+  gap: 6px;
+  transition: border-color 150ms ease, background-color 150ms ease;
 }
 
-.manpower-stat-row--absent {
+.manpower-stat-card:hover {
+  background-color: #f1f5f9;
+  border-color: #cbd5e1;
+}
+
+.manpower-stat-card--absent {
   --stat-accent: #ef4444;
-  --stat-pill-bg: #fee2e2;
-  --stat-pill-fg: #b91c1c;
 }
 
-.manpower-stat-row--leave {
+.manpower-stat-card--leave {
   --stat-accent: #f59e0b;
-  --stat-pill-bg: #fef3c7;
-  --stat-pill-fg: #b45309;
 }
 
-.manpower-stat-row__main {
+.manpower-stat-card__top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
 }
 
-.manpower-stat-row__label-wrap {
+.manpower-stat-card__label-wrap {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   min-width: 0;
 }
 
-.manpower-stat-row__dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background-color: var(--stat-accent);
+.manpower-stat-card__icon {
+  color: var(--stat-accent);
   flex-shrink: 0;
 }
 
-.manpower-stat-row__label {
-  min-width: 64px;
-  text-align: right;
-  font-size: 0.75rem;
+.manpower-stat-card__label {
+  font-size: 0.78rem;
   font-weight: 600;
-  color: #475569;
+  color: #334155;
 }
 
-.manpower-stat-row__metrics {
+.manpower-stat-card__metrics {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   flex-shrink: 0;
 }
 
-.manpower-stat-row__count {
-  font-size: 0.85rem;
-  font-weight: 700;
+.manpower-stat-card__count {
+  font-size: 0.9rem;
+  font-weight: 800;
   line-height: 1;
   color: #0f172a;
 }
 
-.manpower-stat-row__pct {
-  min-width: 42px;
-  text-align: center;
-  padding: 1px 5px;
+.manpower-stat-card__track {
+  width: 100%;
+  height: 4px;
   border-radius: 999px;
-  background-color: var(--stat-pill-bg);
-  color: var(--stat-pill-fg);
-  font-size: 0.64rem;
-  font-weight: 700;
+  background-color: var(--stat-track-bg);
+  overflow: hidden;
+}
+
+.manpower-stat-card__fill {
+  height: 100%;
+  border-radius: 999px;
+  background-color: var(--stat-accent);
+  transition: width 350ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .chart-loading-host {
@@ -517,37 +588,33 @@ onBeforeUnmount(() => {
 
 :global(body.body--dark) .manpower-header__title,
 :global(body.body--dark) .manpower-total-pill__value,
-:global(body.body--dark) .manpower-stat-row__count {
+:global(body.body--dark) .manpower-donut-center__value,
+:global(body.body--dark) .manpower-stat-card__count {
   color: var(--dm-text-primary, #e6edf5);
 }
 
 :global(body.body--dark) .manpower-header__date,
-:global(body.body--dark) .manpower-total-pill__label {
+:global(body.body--dark) .manpower-total-pill__label,
+:global(body.body--dark) .manpower-donut-center__label {
   color: var(--dm-text-muted, #a4b1c2);
 }
 
-:global(body.body--dark) .manpower-stat-row__label {
+:global(body.body--dark) .manpower-stat-card__label {
   color: var(--dm-text-secondary, #cad5e4);
 }
 
-:global(body.body--dark) .manpower-total-pill {
+:global(body.body--dark) .manpower-total-pill,
+:global(body.body--dark) .manpower-stat-card {
   background-color: var(--dm-surface-2, #212b3a);
   border-color: var(--dm-border, #324258);
 }
 
-:global(body.body--dark) .manpower-stat-row--present .manpower-stat-row__pct {
-  background-color: rgba(34, 197, 94, 0.2);
-  color: #86efac;
+:global(body.body--dark) .manpower-stat-card:hover {
+  background-color: var(--dm-surface-3, #283446);
 }
 
-:global(body.body--dark) .manpower-stat-row--absent .manpower-stat-row__pct {
-  background-color: rgba(239, 68, 68, 0.22);
-  color: #fca5a5;
-}
-
-:global(body.body--dark) .manpower-stat-row--leave .manpower-stat-row__pct {
-  background-color: rgba(245, 158, 11, 0.2);
-  color: #fcd34d;
+:global(body.body--dark) .manpower-stat-card__track {
+  background-color: rgba(148, 163, 184, 0.18);
 }
 
 @media (max-width: 639.98px) {
@@ -558,18 +625,18 @@ onBeforeUnmount(() => {
   .manpower-grid {
     flex-direction: column;
     align-items: center;
-    gap: 10px;
+    gap: 14px;
   }
 
   .manpower-stats {
     width: 100%;
-    max-width: 240px;
+    max-width: 280px;
     flex: none;
   }
 
   .manpower-donut-box {
-    width: 150px;
-    height: 150px;
+    width: 168px;
+    height: 168px;
     margin: 0 auto;
   }
 }

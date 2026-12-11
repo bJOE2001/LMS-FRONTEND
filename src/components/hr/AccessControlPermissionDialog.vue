@@ -39,7 +39,7 @@
             </div>
             <div class="text-caption ac-text-muted font-mono q-mt-xs">
               @{{ account?.username || '-' }}
-              <span v-if="!canEdit" class="q-ml-sm ac-owner-note">• Read-only scope preview</span>
+              <span v-if="!canEdit" class="q-ml-sm ac-owner-note">• View only</span>
             </div>
           </div>
         </div>
@@ -63,7 +63,7 @@
           <q-icon name="lock" color="primary" aria-hidden="true" />
         </template>
         <div class="text-caption">
-          <strong>Root System Owner:</strong> All modules and ledger privileges are permanently enabled and protected from modification.
+          <strong>System Owner:</strong> All features are always enabled and cannot be changed.
         </div>
       </q-banner>
 
@@ -217,12 +217,12 @@
             <q-btn
               v-if="canEdit"
               dense
-              flat
+              outline
               no-caps
-              size="xs"
+              size="sm"
               color="primary"
               :label="isCategoryFullySelected(category.raw) ? 'Deselect Section' : 'Select Section'"
-              class="text-weight-bold"
+              class="text-weight-bold q-px-sm"
               :disable="saving"
               @click="toggleCategory(category.raw, !isCategoryFullySelected(category.raw))"
             />
@@ -269,7 +269,8 @@
                         v-if="isSensitiveModule(moduleKey)"
                         class="ac-sensitive-pill flex-shrink-0"
                       >
-                        Elevated
+                        Sensitive
+                        <q-tooltip>Sensitive action — can edit, delete, or manage system access.</q-tooltip>
                       </span>
                     </div>
                     <div class="text-caption ac-text-muted ac-module-card__desc">
@@ -311,7 +312,7 @@
                       <span class="text-body2 text-weight-bold ac-text-primary">
                         {{ resolveModuleLabel(category.raw.mainKey) }}
                       </span>
-                      <span class="ac-core-pill">Core Module</span>
+                      <span class="ac-core-pill">Main Module</span>
                     </div>
                   </div>
                   <div class="text-caption ac-text-muted ac-module-card__desc">
@@ -324,11 +325,12 @@
                 <div class="row items-center justify-between q-mb-xs q-col-gutter-xs">
                   <div class="text-caption text-weight-bold ac-ledger-heading row items-center q-gutter-xs">
                     <q-icon name="subdirectory_arrow_right" size="16px" aria-hidden="true" />
-                    <span>Granular Leave Ledger Privileges</span>
+                    <span>Leave Balance Controls</span>
                   </div>
                   <span class="ac-dependency-pill">
                     <q-icon name="link" size="12px" aria-hidden="true" />
-                    Requires Employee Management
+                    Auto-enables Employee Management
+                    <q-tooltip>Selecting any control below automatically enables Employee Management.</q-tooltip>
                   </span>
                 </div>
 
@@ -372,7 +374,8 @@
                             v-if="isSensitiveModule(subKey)"
                             class="ac-sensitive-pill flex-shrink-0"
                           >
-                            Elevated
+                            Sensitive
+                            <q-tooltip>Sensitive action — can edit, delete, or manage system access.</q-tooltip>
                           </span>
                         </div>
                         <div class="text-caption ac-text-muted ac-module-card__desc">
@@ -393,7 +396,7 @@
       <div class="row items-center q-gutter-xs min-width-0">
         <template v-if="!canEdit">
           <span class="text-caption ac-text-muted">
-            Showing all {{ moduleKeys.length }} protected modules
+            Showing all {{ moduleKeys.length }} features (view only)
           </span>
         </template>
         <template v-else-if="changeSummary.hasChanges">

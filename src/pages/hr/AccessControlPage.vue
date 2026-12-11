@@ -62,7 +62,7 @@
 
           <div class="ac-kpi-card__footer">
             <span class="ac-kpi-card__hint">{{ card.hint }}</span>
-            <span v-if="card.active" class="ac-kpi-card__filter-tag">Filtered</span>
+            <span v-if="card.active && card.key !== 'total'" class="ac-kpi-card__filter-tag">Filtered</span>
           </div>
         </div>
       </div>
@@ -101,7 +101,7 @@
           emit-value
           map-options
           :options="scopeFilterOptions"
-          label="Permission Scope"
+          label="Access Level"
         />
       </div>
 
@@ -143,29 +143,17 @@
       <!-- Personnel Column -->
       <template #body-cell-full_name="props">
         <q-td :props="props">
-          <div class="row items-center no-wrap q-gutter-sm">
-            <q-avatar
-              size="38px"
-              :class="[
-                props.row.is_access_control_owner ? 'bg-primary text-white' : 'ac-staff-avatar',
-                { 'ac-self-avatar-ring': isCurrentUser(props.row) },
-              ]"
-              class="text-weight-bold text-caption flex-shrink-0"
-            >
-              {{ getInitials(props.row.full_name) }}
-            </q-avatar>
-            <div class="min-width-0">
-              <div class="row items-center q-gutter-xs no-wrap">
-                <span class="text-weight-bold ac-text-primary text-body2 ellipsis">
-                  {{ props.row.full_name || '-' }}
-                </span>
-                <span v-if="isCurrentUser(props.row)" class="ac-you-pill flex-shrink-0">
-                  YOU
-                </span>
-              </div>
-              <div class="text-caption ac-text-muted font-mono">
-                @{{ props.row.username || '-' }}
-              </div>
+          <div class="min-width-0">
+            <div class="row items-center q-gutter-xs no-wrap">
+              <span class="text-weight-bold ac-text-primary text-body2 ellipsis">
+                {{ props.row.full_name || '-' }}
+              </span>
+              <span v-if="isCurrentUser(props.row)" class="ac-you-pill flex-shrink-0">
+                YOU
+              </span>
+            </div>
+            <div class="text-caption ac-text-muted font-mono">
+              @{{ props.row.username || '-' }}
             </div>
           </div>
         </q-td>
@@ -191,7 +179,7 @@
               class="text-caption ac-text-muted q-mt-xs"
               style="font-size: 0.69rem"
             >
-              Root Protected
+              Always Protected
             </span>
           </div>
         </q-td>
@@ -208,7 +196,8 @@
                 <span class="tabular-nums">
                   Full Access ({{ moduleKeys.length }}/{{ moduleKeys.length }})
                 </span>
-                <q-tooltip>Click to inspect all modules</q-tooltip>
+                <q-icon name="expand_more" size="14px" aria-hidden="true" />
+                <q-tooltip>Click to view all modules</q-tooltip>
                 <q-menu anchor="bottom left" self="top left" class="q-pa-md ac-popover">
                   <div class="text-subtitle2 text-weight-bold ac-text-primary q-mb-xs">
                     Full System Permissions ({{ moduleKeys.length }})
@@ -255,7 +244,8 @@
                 <span class="tabular-nums">
                   {{ props.row.module_keys.length }}/{{ moduleKeys.length }}
                 </span>
-                <q-tooltip>Click to inspect all granted modules</q-tooltip>
+                <q-icon name="expand_more" size="14px" aria-hidden="true" />
+                <q-tooltip>Click to view granted modules</q-tooltip>
                 <q-menu anchor="bottom left" self="top left" class="q-pa-md ac-popover">
                   <div class="text-subtitle2 text-weight-bold ac-text-primary q-mb-xs">
                     Granted Permissions ({{ props.row.module_keys.length }})
@@ -355,14 +345,14 @@
       <!-- Actions Column -->
       <template #body-cell-actions="props">
         <q-td :props="props" class="text-center">
-          <q-btn
+            <q-btn
             v-if="props.row.can_edit_permissions"
             unelevated
             no-caps
             size="sm"
             color="primary"
             icon="tune"
-            label="Configure"
+            label="Edit Access"
             class="rounded-borders q-px-sm text-weight-bold"
             @click="openPermissionDialog(props.row)"
           />
@@ -373,11 +363,11 @@
             size="sm"
             color="grey-7"
             icon="visibility"
-            label="View Scope"
+            label="View Access"
             class="rounded-borders q-px-sm text-weight-medium"
             @click="openPermissionDialog(props.row)"
           >
-            <q-tooltip>Inspect protected root owner scope</q-tooltip>
+            <q-tooltip>View owner permissions (read-only)</q-tooltip>
           </q-btn>
         </q-td>
       </template>
@@ -414,7 +404,7 @@
               <th class="ac-matrix-sticky-col ac-matrix-corner">
                 <div class="text-caption text-weight-bold ac-text-primary">Module / Permission</div>
                 <div class="text-caption ac-text-muted" style="font-size: 0.7rem">
-                  Click any staff column to configure
+                  Click a staff name above to edit access
                 </div>
               </th>
               <th
@@ -582,16 +572,16 @@ const roleFilterOptions = [
 ]
 
 const scopeFilterOptions = [
-  { label: 'All Scopes', value: 'all' },
+  { label: 'All Levels', value: 'all' },
   { label: 'Full Access', value: 'full' },
-  { label: 'Custom Scoped', value: 'custom' },
+  { label: 'Limited Access', value: 'custom' },
   { label: 'No Access (0)', value: 'none' },
 ]
 
 const columns = [
   { name: 'full_name', label: 'HR Personnel', field: 'full_name', align: 'left', sortable: true },
-  { name: 'role', label: 'Role & Security', field: 'is_access_control_owner', align: 'center', sortable: true },
-  { name: 'module_keys', label: 'Module Coverage', field: 'module_keys', align: 'left' },
+  { name: 'role', label: 'Role', field: 'is_access_control_owner', align: 'center', sortable: true },
+  { name: 'module_keys', label: 'Access Level', field: 'module_keys', align: 'left' },
   { name: 'actions', label: 'Action', field: 'actions', align: 'center' },
 ]
 
@@ -668,11 +658,11 @@ const kpiCards = computed(() => [
   },
   {
     key: 'custom',
-    label: 'Custom Scoped',
+    label: 'Limited Access',
     value: stats.value.customScope,
     hint: stats.value.noAccess > 0
-      ? `${stats.value.noAccess} with zero modules`
-      : 'Partial module scopes',
+      ? `${stats.value.noAccess} with no access`
+      : 'Partial module access',
     icon: 'tune',
     variant: 'amber',
     active: filters.scope === 'custom',
@@ -685,7 +675,7 @@ const kpiCards = computed(() => [
     key: 'owners',
     label: 'Protected Owners',
     value: stats.value.protectedOwners,
-    hint: 'Root access locked',
+    hint: 'Always full access',
     icon: 'shield',
     variant: 'slate',
     active: filters.role === 'owner',

@@ -190,6 +190,19 @@ const resolvedTrendYearLabel = computed(() => {
 })
 
 const officeFilterOptions = computed(() => {
+  const apiOfficeOptions = props.analytics?.office_options
+  if (Array.isArray(apiOfficeOptions)) {
+    return [
+      { label: 'All Offices', value: ALL_OFFICES_FILTER },
+      ...apiOfficeOptions
+        .filter((option) => option && typeof option === 'object' && String(option.value || '').trim() !== '')
+        .map((option) => ({
+          label: String(option.label || '').trim() || formatOfficeAbbreviation(option.value),
+          value: String(option.value).trim(),
+        })),
+    ]
+  }
+
   const officeLabelsByKey = new Map()
 
   for (const application of props.applications) {
@@ -252,10 +265,11 @@ function getApplicationLeaveType(application) {
 const leaveTypeMonthlyTrendMap = computed(() => {
   const trendMap = new Map()
   const leaveTypeTrendPayload = props.analytics?.leave_type_monthly_trend
+  const leaveTypeByOfficePayload = props.analytics?.leave_type_monthly_trend_by_office
   const shouldUseAnalyticsPayload = officeFilter.value === ALL_OFFICES_FILTER
 
-  if (shouldUseAnalyticsPayload && leaveTypeTrendPayload && typeof leaveTypeTrendPayload === 'object') {
-    for (const [rawLeaveType, buckets] of Object.entries(leaveTypeTrendPayload)) {
+  const appendTrendObject = (sourceObject) => {
+    for (const [rawLeaveType, buckets] of Object.entries(sourceObject)) {
       const leaveTypeName = normalizeLeaveTypeName(rawLeaveType)
       const normalizedBuckets = normalizeTrendBuckets(buckets)
       const existingBuckets = trendMap.get(leaveTypeName)
@@ -269,7 +283,18 @@ const leaveTypeMonthlyTrendMap = computed(() => {
         trendMap.set(leaveTypeName, normalizedBuckets)
       }
     }
+  }
 
+  if (shouldUseAnalyticsPayload && leaveTypeTrendPayload && typeof leaveTypeTrendPayload === 'object') {
+    appendTrendObject(leaveTypeTrendPayload)
+    return trendMap
+  }
+
+  if (!shouldUseAnalyticsPayload && leaveTypeByOfficePayload && typeof leaveTypeByOfficePayload === 'object') {
+    const officeTrend = leaveTypeByOfficePayload[officeFilter.value]
+    if (officeTrend && typeof officeTrend === 'object') {
+      appendTrendObject(officeTrend)
+    }
     return trendMap
   }
 

@@ -32,7 +32,8 @@ export const useHrDashboardStore = defineStore('hrDashboard', () => {
   const calendarLeaves = ref([])
   const calendarCache = ref({}) // key -> leaves array
 
-  let activeDashboardPromise = null
+  const dashboardCache = ref({})
+  const activeDashboardPromises = new Map()
   let activeDepartmentsPromise = null
   let activeCalendarPromise = null
   let activeCalendarKey = ''
@@ -40,21 +41,34 @@ export const useHrDashboardStore = defineStore('hrDashboard', () => {
   // ─── Actions ───────────────────────────────────────────────────────
 
   /**
-   * Fetch HR Dashboard overview & metrics
+   * Fetch HR Dashboard overview & metrics (optionally scoped by KPI date range).
    */
-  async function fetchDashboard(force = false) {
-    if (!force && dashboardLoaded.value && rawDashboardData.value !== null) {
-      return rawDashboardData.value
+  async function fetchDashboard(options = {}) {
+    const normalizedOptions = typeof options === 'boolean' ? { force: options } : (options ?? {})
+    const force = Boolean(normalizedOptions.force)
+    const from = typeof normalizedOptions.from === 'string' ? normalizedOptions.from.trim() : ''
+    const to = typeof normalizedOptions.to === 'string' ? normalizedOptions.to.trim() : ''
+    const cacheKey = `${from || 'ALL'}_${to || 'ALL'}`
+
+    if (!force && dashboardCache.value[cacheKey]) {
+      rawDashboardData.value = dashboardCache.value[cacheKey]
+      dashboardLoaded.value = true
+      return dashboardCache.value[cacheKey]
     }
-    if (!force && activeDashboardPromise) {
-      return activeDashboardPromise
+    if (!force && activeDashboardPromises.has(cacheKey)) {
+      return activeDashboardPromises.get(cacheKey)
     }
 
     loading.value = true
 
-    activeDashboardPromise = (async () => {
+    const requestPromise = (async () => {
       try {
-        const { data } = await api.get('/hr/dashboard')
+        const params = {}
+        if (from) params.from = from
+        if (to) params.to = to
+
+        const { data } = await api.get('/hr/dashboard', { params })
+        dashboardCache.value[cacheKey] = data
         rawDashboardData.value = data
         dashboardLoaded.value = true
         return data
@@ -63,11 +77,12 @@ export const useHrDashboardStore = defineStore('hrDashboard', () => {
         throw err
       } finally {
         loading.value = false
-        activeDashboardPromise = null
+        activeDashboardPromises.delete(cacheKey)
       }
     })()
 
-    return activeDashboardPromise
+    activeDashboardPromises.set(cacheKey, requestPromise)
+    return requestPromise
   }
 
   /**
@@ -154,6 +169,8 @@ export const useHrDashboardStore = defineStore('hrDashboard', () => {
   function reset() {
     dashboardLoaded.value = false
     rawDashboardData.value = null
+    dashboardCache.value = {}
+    activeDashboardPromises.clear()
     activeEmployeeCount.value = 0
     dashboardApplications.value = []
     departmentsLoaded.value = false

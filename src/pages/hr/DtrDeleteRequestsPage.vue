@@ -164,6 +164,20 @@
             >
               <q-tooltip>Reject</q-tooltip>
             </q-btn>
+            <q-btn
+              v-if="isApproved(props.row)"
+              flat
+              round
+              dense
+              size="sm"
+              icon="restore"
+              color="primary"
+              aria-label="Restore deleted DTR entries"
+              :loading="decisionLoadingId === props.row.id"
+              @click="openDecisionDialog('restore', props.row)"
+            >
+              <q-tooltip>Restore Entry</q-tooltip>
+            </q-btn>
           </div>
         </q-td>
       </template>
@@ -183,7 +197,7 @@
       max-width="620px"
       show-close
       :show-cancel="false"
-      :hide-actions="!isPending(selectedRequest)"
+      :hide-actions="!isPending(selectedRequest) && !isApproved(selectedRequest)"
       body-class="q-pa-md q-gutter-y-md"
       actions-class="q-px-md q-py-sm dtr-del-dialog-actions"
       @hide="selectedRequest = null"
@@ -233,10 +247,9 @@
             <table class="dtr-del-entries-table">
               <thead>
                 <tr>
-                  <th>Time Slot</th>
-                  <th>Recorded Entry</th>
-                  <th>Source</th>
-                  <th class="text-right">Result</th>
+                  <th>Time</th>
+                  <th>Entry</th>
+                  <th class="text-right">Type</th>
                 </tr>
               </thead>
               <tbody>
@@ -254,20 +267,14 @@
                       {{ entry.displayValue }}
                     </code>
                   </td>
-                  <td>
+                  <td class="text-right">
                     <q-badge
                       :color="entry.source === 'biometric' ? 'amber-2' : 'green-1'"
                       :text-color="entry.source === 'biometric' ? 'amber-10' : 'green-10'"
                       class="text-weight-bold"
                     >
-                      {{ entry.source === 'biometric' ? 'Biometric' : 'Manual Override' }}
+                      {{ entry.source === 'biometric' ? 'Fingerprint' : 'Manual' }}
                     </q-badge>
-                  </td>
-                  <td
-                    class="text-right text-caption text-weight-medium"
-                    :class="getEntryEffectMeta(selectedRequest).textClass"
-                  >
-                    {{ getEntryEffectMeta(selectedRequest).label }}
                   </td>
                 </tr>
               </tbody>
@@ -280,7 +287,7 @@
           >
             <q-icon name="info" size="16px" color="amber-9" />
             <span class="text-caption text-amber-10 text-weight-medium">
-              Includes a biometric punch. Approving will clear this punch from the employee's DTR.
+              Includes a fingerprint scan. Approving removes it from the employee's DTR.
             </span>
           </div>
         </div>
@@ -368,16 +375,32 @@
             @click="switchDetailsToDecision('approve')"
           />
         </template>
+        <template v-else-if="isApproved(selectedRequest)">
+          <q-btn
+            unelevated
+            no-caps
+            color="primary"
+            icon="restore"
+            label="Restore Entry"
+            @click="switchDetailsToDecision('restore')"
+          />
+        </template>
       </template>
     </AppDialog>
 
-    <!-- Approve / Reject Decision Dialog -->
+    <!-- Approve / Reject / Restore Decision Dialog -->
     <AppDialog
       v-model="decisionDialogOpen"
-      :title="decisionMode === 'approve' ? 'Approve DTR Deletion' : 'Reject DTR Delete Request'"
+      :title="
+        decisionMode === 'approve'
+          ? 'Approve DTR Deletion'
+          : decisionMode === 'restore'
+            ? 'Restore Deleted DTR Entries'
+            : 'Reject DTR Delete Request'
+      "
       :subtitle="decisionTarget ? `${decisionTarget.employee_name} • ${formatDate(decisionTarget.record_date)}` : ''"
-      :icon="decisionMode === 'approve' ? 'check_circle' : 'cancel'"
-      :header-color="decisionMode === 'approve' ? 'positive' : 'negative'"
+      :icon="decisionMode === 'approve' ? 'check_circle' : decisionMode === 'restore' ? 'restore' : 'cancel'"
+      :header-color="decisionMode === 'approve' ? 'positive' : decisionMode === 'restore' ? 'primary' : 'negative'"
       max-width="520px"
       body-class="q-pa-md q-gutter-y-md"
     >
@@ -397,7 +420,7 @@
                 :text-color="entry.source === 'biometric' ? 'amber-10' : 'green-10'"
                 class="text-weight-bold"
               >
-                {{ entry.source === 'biometric' ? 'Biometric' : 'Manual Override' }}
+                {{ entry.source === 'biometric' ? 'Fingerprint' : 'Manual' }}
               </q-badge>
             </div>
           </div>
@@ -414,11 +437,11 @@
           dense
           outlined
           autogrow
-          :label="decisionMode === 'approve' ? 'HR Remarks (Optional)' : 'Rejection Reason *'"
+          :label="decisionMode === 'reject' ? 'Rejection Reason *' : 'HR Remarks (Optional)'"
           :placeholder="
-            decisionMode === 'approve'
-              ? 'Optional note for audit trail...'
-              : 'Explain why this deletion request is declined...'
+            decisionMode === 'reject'
+              ? 'Explain why this deletion request is declined...'
+              : 'Optional note for audit trail...'
           "
           :rules="
             decisionMode === 'reject'
@@ -435,8 +458,14 @@
         <q-btn
           unelevated
           no-caps
-          :color="decisionMode === 'approve' ? 'positive' : 'negative'"
-          :label="decisionMode === 'approve' ? 'Confirm Approve & Delete' : 'Confirm Reject'"
+          :color="decisionMode === 'approve' ? 'positive' : decisionMode === 'restore' ? 'primary' : 'negative'"
+          :label="
+            decisionMode === 'approve'
+              ? 'Confirm Approve & Delete'
+              : decisionMode === 'restore'
+                ? 'Confirm Restore'
+                : 'Confirm Reject'
+          "
           :loading="decisionSubmitting"
           @click="submitDecision"
         />
@@ -487,6 +516,7 @@ const decisionLoadingId = ref(null)
 const statusOptions = [
   { label: 'Pending', value: 'pending' },
   { label: 'Approved', value: 'approved' },
+  { label: 'Restored', value: 'restored' },
   { label: 'Rejected', value: 'rejected' },
   { label: 'Cancelled', value: 'cancelled' },
   { label: 'All Statuses', value: 'all' },
@@ -571,6 +601,10 @@ function isPending(row) {
   return String(row?.status || '').toLowerCase() === 'pending'
 }
 
+function isApproved(row) {
+  return String(row?.status || '').toLowerCase() === 'approved'
+}
+
 const OFFICE_STOP_WORDS = new Set(['OF', 'THE', 'AND', 'FOR', 'IN', 'ON', 'TO', 'A', 'AN'])
 
 function formatOfficeLabel(row) {
@@ -643,7 +677,7 @@ function formatPeriodLabel(period) {
   if (period === 'whole') return 'Whole Day'
   if (period === 'am') return 'Morning (AM)'
   if (period === 'pm') return 'Afternoon (PM)'
-  return 'Selected Cell'
+  return 'Single Entry'
 }
 
 function formatSlotLabel(slotKey) {
@@ -693,6 +727,7 @@ function formatStatus(status) {
 function getStatusBadgeClass(status) {
   const s = getStatusKey(status)
   if (s === 'approved') return 'bg-green-1 text-green-10'
+  if (s === 'restored') return 'bg-blue-1 text-blue-10'
   if (s === 'rejected') return 'bg-red-1 text-red-10'
   if (s === 'cancelled') return 'bg-grey-3 text-grey-8'
   return 'bg-amber-1 text-amber-10'
@@ -702,14 +737,8 @@ function getEntriesSectionTitle(row) {
   const s = getStatusKey(row?.status)
   if (s === 'pending') return 'DTR Entries Requested for Deletion'
   if (s === 'approved') return 'Cleared DTR Entries'
+  if (s === 'restored') return 'Restored DTR Entries'
   return 'Requested DTR Entries (Unchanged)'
-}
-
-function getEntryEffectMeta(row) {
-  const s = getStatusKey(row?.status)
-  if (s === 'pending') return { label: 'Will be cleared', textClass: 'text-negative' }
-  if (s === 'approved') return { label: 'Cleared', textClass: 'text-positive' }
-  return { label: 'Unchanged', textClass: 'text-grey-7' }
 }
 
 function hasBiometricEntry(row) {
@@ -778,6 +807,13 @@ async function submitDecision() {
       $q.notify({
         type: 'positive',
         message: 'DTR delete request approved and slot(s) cleared.',
+        position: 'top',
+      })
+    } else if (decisionMode.value === 'restore') {
+      await attendanceStore.restoreDtrDeleteRequest(decisionTarget.value.id, hrRemarks.value.trim())
+      $q.notify({
+        type: 'positive',
+        message: 'Deleted DTR slot(s) restored.',
         position: 'top',
       })
     } else {

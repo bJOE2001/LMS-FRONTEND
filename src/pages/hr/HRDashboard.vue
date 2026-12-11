@@ -27,7 +27,7 @@
       :total-count="kpiCardMetrics.total_count"
       :breakdown-cards="totalApplicationBreakdownCards"
       :status-cards="statusKpiCards"
-      :reloading="loading && hasLoadedOnce"
+      :reloading="(loading && hasLoadedOnce) || kpiReloading"
       @select="goToApplications"
     />
 
@@ -72,7 +72,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useQuasar } from 'quasar'
 import { useRouter } from 'vue-router'
 import { useHrDashboardStore } from 'stores/hr-dashboard-store'
@@ -212,6 +212,7 @@ function buildEmploymentBreakdown(applications) {
 }
 
 const loading = ref(!hrDashboardStore.dashboardLoaded)
+const kpiReloading = ref(false)
 const hasLoadedOnce = ref(hrDashboardStore.dashboardLoaded)
 const kpiStartDate = ref('')
 const kpiEndDate = ref('')
@@ -379,27 +380,6 @@ function resolveKpiDateRange(value) {
     : { from: resolvedTo, to: resolvedFrom }
 }
 
-function getApplicationKpiDateIso(application) {
-  const candidates = [
-    application?.dateFiled,
-    application?.date_filed,
-    application?.filed_at,
-    application?.filedAt,
-    application?.submitted_at,
-    application?.created_at,
-    application?.createdAt,
-    application?.startDate,
-    application?.start_date,
-  ]
-
-  for (const candidate of candidates) {
-    const normalizedDate = toIsoDate(candidate)
-    if (normalizedDate) return normalizedDate
-  }
-
-  return ''
-}
-
 function enumerateDateRange(startDateValue, endDateValue) {
   const startDate = toIsoDate(startDateValue)
   const endDate = toIsoDate(endDateValue)
@@ -448,56 +428,13 @@ const normalizedKpiDateRange = computed(() =>
   resolveKpiDateRange({ from: kpiStartDate.value, to: kpiEndDate.value }),
 )
 
-const kpiFilteredApplications = computed(() => {
-  const range = normalizedKpiDateRange.value
-
-  return dashboardApplications.value.filter((application) => {
-    const applicationDate = getApplicationKpiDateIso(application)
-    if (!applicationDate) return false
-    return applicationDate >= range.from && applicationDate <= range.to
-  })
-})
-
-const kpiCardMetrics = computed(() => {
-  const filteredApplications = kpiFilteredApplications.value.filter(
-    (application) => !isCancelledApplication(application),
-  )
-
-  let pendingCount = 0
-  let approvedCount = 0
-  let rejectedCount = 0
-  let recalledCount = 0
-
-  for (const application of filteredApplications) {
-    const mergedStatus = mergeStatus(application)
-    if (mergedStatus === 'Pending') {
-      pendingCount += 1
-      continue
-    }
-
-    if (mergedStatus === 'Approved') {
-      approvedCount += 1
-      continue
-    }
-
-    if (mergedStatus === 'Disapproved') {
-      rejectedCount += 1
-      continue
-    }
-
-    if (mergedStatus === 'Recalled') {
-      recalledCount += 1
-    }
-  }
-
-  return {
-    total_count: filteredApplications.length,
-    pending_count: pendingCount,
-    approved_count: approvedCount,
-    rejected_count: rejectedCount,
-    recalled_count: recalledCount,
-  }
-})
+const kpiCardMetrics = computed(() => ({
+  total_count: Math.max(Number(dashboardData.value.total_count || 0), 0),
+  pending_count: Math.max(Number(dashboardData.value.pending_count || 0), 0),
+  approved_count: Math.max(Number(dashboardData.value.approved_count || 0), 0),
+  rejected_count: Math.max(Number(dashboardData.value.rejected_count || 0), 0),
+  recalled_count: Math.max(Number(dashboardData.value.recalled_count || 0), 0),
+}))
 
 const manpowerCurrentDateIso = computed(() => {
   return getCurrentIsoDate()
@@ -570,16 +507,11 @@ const manpowerCurrentSnapshot = computed(() => {
 })
 
 const totalApplicationsBreakdown = computed(() => {
-  const filteredBreakdown = buildEmploymentBreakdown(kpiFilteredApplications.value)
-  if (Object.values(filteredBreakdown).some((value) => value > 0)) return filteredBreakdown
-
   if (kpiCardMetrics.value.total_count === 0) {
     return emptyEmploymentBreakdown()
   }
 
-  const apiBreakdown = normalizeEmploymentBreakdown(dashboardData.value.kpi_breakdown?.total)
-  if (Object.values(apiBreakdown).some((value) => value > 0)) return apiBreakdown
-  return filteredBreakdown
+  return normalizeEmploymentBreakdown(dashboardData.value.kpi_breakdown?.total)
 })
 
 const EMPLOYMENT_TYPE_BREAKDOWN_CARDS = [
@@ -683,18 +615,21 @@ function applyDashboardData(data) {
   }
 }
 
-async function fetchDashboard(force = false) {
-  if (!force && hrDashboardStore.dashboardLoaded && hrDashboardStore.rawDashboardData !== null) {
-    applyDashboardData(hrDashboardStore.rawDashboardData)
-    hasLoadedOnce.value = true
-    loading.value = false
-    maybeShowPendingReminder()
-    return
+async function fetchDashboard({ force = false, kpiOnly = false } = {}) {
+  const range = normalizedKpiDateRange.value
+
+  if (hasLoadedOnce.value || kpiOnly) {
+    kpiReloading.value = true
+  } else {
+    loading.value = true
   }
 
-  loading.value = true
   try {
-    const data = await hrDashboardStore.fetchDashboard(force)
+    const data = await hrDashboardStore.fetchDashboard({
+      from: range.from,
+      to: range.to,
+      force,
+    })
     applyDashboardData(data)
     maybeShowPendingReminder()
   } catch (err) {
@@ -703,6 +638,7 @@ async function fetchDashboard(force = false) {
   } finally {
     hasLoadedOnce.value = true
     loading.value = false
+    kpiReloading.value = false
   }
 }
 
@@ -728,6 +664,15 @@ if (hrDashboardStore.dashboardLoaded && hrDashboardStore.rawDashboardData !== nu
   hasLoadedOnce.value = true
   loading.value = false
 }
+
+watch(
+  () => `${normalizedKpiDateRange.value.from}|${normalizedKpiDateRange.value.to}`,
+  (nextRangeKey, previousRangeKey) => {
+    if (!previousRangeKey || nextRangeKey === previousRangeKey) return
+    void fetchDashboard({ kpiOnly: true })
+  },
+)
+
 onMounted(() => {
   void fetchDashboard()
 })

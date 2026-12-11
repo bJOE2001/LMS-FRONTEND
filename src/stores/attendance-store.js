@@ -461,6 +461,33 @@ export const useAttendanceStore = defineStore('attendance', () => {
     return res.data
   }
 
+  async function restoreDtrDeleteRequest(id, hrRemarks = '') {
+    const res = await api.post(`/attendance/dtr/delete-requests/${id}/restore`, {
+      hr_remarks: hrRemarks || null,
+    })
+    return res.data
+  }
+
+  async function fetchAdminDtrTransmittal(payload = {}) {
+    const res = await api.post('/admin/dtr-transmittal/generate', payload)
+    return res.data
+  }
+
+  async function fetchAdminDtrTransmittalReferences() {
+    const res = await api.get('/admin/dtr-transmittal/references')
+    return res.data
+  }
+
+  async function saveAdminDtrTransmittalReference(payload = {}) {
+    const res = await api.post('/admin/dtr-transmittal/references', payload)
+    return res.data
+  }
+
+  async function deleteAdminDtrTransmittalReference(id) {
+    const res = await api.post(`/admin/dtr-transmittal/references/${id}/delete`)
+    return res.data
+  }
+
   return {
     // State
     selectedDate,
@@ -519,6 +546,11 @@ export const useAttendanceStore = defineStore('attendance', () => {
     cancelDtrDeleteRequest,
     approveDtrDeleteRequest,
     rejectDtrDeleteRequest,
+    restoreDtrDeleteRequest,
+    fetchAdminDtrTransmittal,
+    fetchAdminDtrTransmittalReferences,
+    saveAdminDtrTransmittalReference,
+    deleteAdminDtrTransmittalReference,
   }
 })
 
