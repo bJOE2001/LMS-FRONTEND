@@ -85,7 +85,7 @@
           </template>
 
           <!-- BIOMETRICS & TIME -->
-          <template v-if="canAccessHrModule('employee_management')">
+          <template v-if="canAccessAnyBioModule()">
 
 
             <q-expansion-item
@@ -99,6 +99,7 @@
             >
               <q-list class="nav-sub-tree q-mb-xs">
                 <q-item
+                  v-if="canAccessHrModule('biometric_devices')"
                   clickable
                   :active="route.path === '/hr/biometric-devices'"
                   active-class="nav-sub-item-active text-white text-weight-bold"
@@ -112,6 +113,7 @@
                   <q-item-section class="nav-sub-label">Biometric Devices</q-item-section>
                 </q-item>
                 <q-item
+                  v-if="canAccessHrModule('biometric_logs')"
                   clickable
                   :active="route.path === '/hr/biometric-logs'"
                   active-class="nav-sub-item-active text-white text-weight-bold"
@@ -122,9 +124,10 @@
                   <q-item-section avatar class="min-avatar">
                     <q-icon name="receipt_long" size="18px" />
                   </q-item-section>
-                  <q-item-section class="nav-sub-label">Enrollment Logs</q-item-section>
+                  <q-item-section class="nav-sub-label">Biometric Logs</q-item-section>
                 </q-item>
                 <q-item
+                  v-if="canAccessHrModule('attendance_logs')"
                   clickable
                   :active="route.path === '/hr/attendance-logs'"
                   active-class="nav-sub-item-active text-white text-weight-bold"
@@ -135,9 +138,10 @@
                   <q-item-section avatar class="min-avatar">
                     <q-icon name="schedule" size="18px" />
                   </q-item-section>
-                  <q-item-section class="nav-sub-label">Punch Logs</q-item-section>
+                  <q-item-section class="nav-sub-label">Attendance Logs</q-item-section>
                 </q-item>
                 <q-item
+                  v-if="canAccessHrModule('daily_time_records')"
                   clickable
                   :active="route.path === '/hr/dtr'"
                   active-class="nav-sub-item-active text-white text-weight-bold"
@@ -148,7 +152,26 @@
                   <q-item-section avatar class="min-avatar">
                     <q-icon name="event_note" size="18px" />
                   </q-item-section>
-                  <q-item-section class="nav-sub-label">Employee DTR</q-item-section>
+                  <q-item-section class="nav-sub-label">Daily Time Records</q-item-section>
+                </q-item>
+                <q-item
+                  v-if="canAccessHrModule('dtr_delete_requests')"
+                  clickable
+                  :active="route.path === '/hr/dtr-delete-requests'"
+                  active-class="nav-sub-item-active text-white text-weight-bold"
+                  to="/hr/dtr-delete-requests"
+                  class="q-mb-xs rounded-borders nav-sub-item"
+                  dense
+                >
+                  <q-item-section avatar class="min-avatar">
+                    <q-icon name="delete_sweep" size="18px" />
+                  </q-item-section>
+                  <q-item-section class="nav-sub-label">DTR Delete Requests</q-item-section>
+                  <q-item-section v-if="attendanceStore.pendingDtrDeleteCount > 0" side>
+                    <q-badge color="amber-8" text-color="dark" rounded class="text-weight-bold">
+                      {{ attendanceStore.pendingDtrDeleteCount }}
+                    </q-badge>
+                  </q-item-section>
                 </q-item>
               </q-list>
             </q-expansion-item>
@@ -234,6 +257,19 @@
               <q-icon name="groups" size="20px" />
             </q-item-section>
             <q-item-section class="nav-item-label">Employee Management</q-item-section>
+          </q-item>
+
+          <q-item
+            clickable
+            :active="route.path === '/admin/reports'"
+            active-class="nav-item-active text-white text-weight-bold"
+            to="/admin/reports"
+            class="nav-item q-mx-sm q-mb-xs rounded-borders"
+          >
+            <q-item-section avatar class="nav-item-avatar">
+              <q-icon name="bar_chart" size="20px" />
+            </q-item-section>
+            <q-item-section class="nav-item-label">Reports</q-item-section>
           </q-item>
         </q-list>
 
@@ -371,6 +407,7 @@ import { useAuthStore } from 'stores/auth-store'
 import { useNotificationStore } from 'stores/notification-store'
 import { useHrDashboardStore } from 'stores/hr-dashboard-store'
 import { useAdminDashboardStore } from 'stores/admin-dashboard-store'
+import { useAttendanceStore } from 'stores/attendance-store'
 import { api } from 'boot/axios'
 import NotificationPanel from 'components/NotificationPanel.vue'
 import { hrUserHasModuleAccess } from 'src/utils/hr-module-access'
@@ -383,6 +420,7 @@ const authStore = useAuthStore()
 const notifStore = useNotificationStore()
 const hrDashboardStore = useHrDashboardStore()
 const adminDashboardStore = useAdminDashboardStore()
+const attendanceStore = useAttendanceStore()
 
 const leftDrawer = ref($q.screen.gt.sm)
 const logoutDialog = ref(false)
@@ -422,6 +460,11 @@ onMounted(async () => {
     }
   }
   notifStore.fetchUnreadCount()
+  if (authStore.user?.role === 'hr' && canAccessHrModule('dtr_delete_requests')) {
+    attendanceStore.fetchDtrDeleteRequests({ status: 'pending' }).catch(() => {
+      // Ignore badge fetch errors on layout initialization
+    })
+  }
   nextTick(() => {
     setTimeout(() => {
       layoutReady.value = true
@@ -464,6 +507,18 @@ function canAccessAnyLibrary() {
   return LIBRARY_MODULE_KEYS.some((key) => canAccessHrModule(key))
 }
 
+const BIO_MODULE_KEYS = [
+  'biometric_devices',
+  'biometric_logs',
+  'attendance_logs',
+  'daily_time_records',
+  'dtr_delete_requests',
+]
+
+function canAccessAnyBioModule() {
+  return BIO_MODULE_KEYS.some((key) => canAccessHrModule(key))
+}
+
 const hrAdminNav = [
   { path: '/hr/employees', label: 'Employee Management', icon: 'groups', moduleKey: 'employee_management' },
   { path: '/hr/user-management', label: 'User Management', icon: 'manage_accounts', moduleKey: 'user_management' },
@@ -498,7 +553,8 @@ const isHrLeaveRouteActive = computed(() => {
 const isBioManagementRoute = (path) =>
   path.startsWith('/hr/biometric-') ||
   path.startsWith('/hr/attendance-logs') ||
-  path.startsWith('/hr/dtr')
+  path.startsWith('/hr/dtr') ||
+  path.startsWith('/hr/dtr-delete-requests')
 
 const hrLeaveMenuExpanded = ref(false)
 const biometricMenuExpanded = ref(isBioManagementRoute(route.path))

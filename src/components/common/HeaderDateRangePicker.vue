@@ -107,6 +107,41 @@
             </div>
 
             <div class="date-range-popover__calendar-wrap">
+              <div
+                v-if="showCutoffPresets"
+                class="dtr-preset-segmented row no-wrap items-center q-mb-sm"
+                role="group"
+                aria-label="Cutoff presets"
+              >
+                <button
+                  type="button"
+                  class="dtr-preset-btn col"
+                  :class="{ 'is-active': activeCutoffKey === 'month' }"
+                  @click="applyCutoffPreset('month')"
+                >
+                  <span class="dtr-preset-title">Whole Month</span>
+                  <span class="dtr-preset-sub">1st – End</span>
+                </button>
+                <button
+                  type="button"
+                  class="dtr-preset-btn col"
+                  :class="{ 'is-active': activeCutoffKey === '11-25' }"
+                  @click="applyCutoffPreset('11-25')"
+                >
+                  <span class="dtr-preset-title">11th – 25th</span>
+                  <span class="dtr-preset-sub">1st Cutoff</span>
+                </button>
+                <button
+                  type="button"
+                  class="dtr-preset-btn col"
+                  :class="{ 'is-active': activeCutoffKey === '26-10' }"
+                  @click="applyCutoffPreset('26-10')"
+                >
+                  <span class="dtr-preset-title">26th – 10th</span>
+                  <span class="dtr-preset-sub">2nd Cutoff</span>
+                </button>
+              </div>
+
               <q-date
                 ref="calendarRef"
                 :model-value="pickerModel"
@@ -118,6 +153,7 @@
                 class="header-q-date"
                 @update:model-value="onRangeChange"
                 @range-start="onRangeStart"
+                @navigation="onCalendarNavigation"
               />
             </div>
           </div>
@@ -223,6 +259,10 @@ const props = defineProps({
     type: String,
     default: 'top right',
   },
+  showCutoffPresets: {
+    type: Boolean,
+    default: false,
+  },
 })
 
 const emit = defineEmits(['update:startDate', 'update:endDate'])
@@ -230,6 +270,7 @@ const emit = defineEmits(['update:startDate', 'update:endDate'])
 const menuOpen = ref(false)
 const calendarRef = ref(null)
 const pendingStart = ref('')
+const calendarYm = ref(null)
 
 const hasRange = computed(() => Boolean(props.startDate || props.endDate))
 
@@ -368,6 +409,81 @@ function onRangeChange(value) {
   }
 }
 
+function onCalendarNavigation(view) {
+  if (view?.year && view?.month) {
+    calendarYm.value = { year: Number(view.year), month: Number(view.month) }
+  }
+}
+
+function getCutoffBaseYearMonth() {
+  if (calendarYm.value?.year && calendarYm.value?.month) {
+    return calendarYm.value
+  }
+  const parsed = parseIsoDate(normalizedStart.value) || new Date()
+  return { year: parsed.getFullYear(), month: parsed.getMonth() + 1 }
+}
+
+const activeCutoffKey = computed(() => {
+  if (!props.showCutoffPresets || pendingStart.value || !normalizedStart.value || !normalizedEnd.value) {
+    return ''
+  }
+  const s = parseIsoDate(normalizedStart.value)
+  const e = parseIsoDate(normalizedEnd.value)
+  if (!s || !e) return ''
+
+  const sLastDay = new Date(s.getFullYear(), s.getMonth() + 1, 0).getDate()
+  if (
+    s.getFullYear() === e.getFullYear() &&
+    s.getMonth() === e.getMonth() &&
+    s.getDate() === 1 &&
+    e.getDate() === sLastDay
+  ) {
+    return 'month'
+  }
+  if (
+    s.getFullYear() === e.getFullYear() &&
+    s.getMonth() === e.getMonth() &&
+    s.getDate() === 11 &&
+    e.getDate() === 25
+  ) {
+    return '11-25'
+  }
+  const nextMonth = new Date(s.getFullYear(), s.getMonth() + 1, 10)
+  if (
+    s.getDate() === 26 &&
+    e.getFullYear() === nextMonth.getFullYear() &&
+    e.getMonth() === nextMonth.getMonth() &&
+    e.getDate() === 10
+  ) {
+    return '26-10'
+  }
+  return ''
+})
+
+function applyCutoffPreset(type) {
+  pendingStart.value = ''
+  const { year, month } = getCutoffBaseYearMonth()
+  let from = ''
+  let to = ''
+
+  if (type === 'month') {
+    from = toIso(new Date(year, month - 1, 1))
+    to = toIso(new Date(year, month, 0))
+  } else if (type === '11-25') {
+    from = toIso(new Date(year, month - 1, 11))
+    to = toIso(new Date(year, month - 1, 25))
+  } else if (type === '26-10') {
+    from = toIso(new Date(year, month - 1, 26))
+    to = toIso(new Date(year, month, 10))
+  }
+
+  if (from && to) {
+    emit('update:startDate', from)
+    emit('update:endDate', to)
+    navigateCalendarToIso(from)
+  }
+}
+
 function applyPreset(preset) {
   pendingStart.value = ''
   emit('update:startDate', preset.from)
@@ -430,6 +546,70 @@ function onMenuHide() {
 .header-date-picker.is-active {
   border-color: #86efac;
   background-color: #f0fdf4;
+}
+
+.dtr-preset-segmented {
+  background-color: #f1f5f9;
+  padding: 3px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  gap: 4px;
+}
+
+.dtr-preset-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  border-radius: 6px;
+  padding: 5px 8px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.16s ease;
+  color: #475569;
+  user-select: none;
+}
+
+.dtr-preset-btn:hover:not(.is-active) {
+  background-color: rgba(255, 255, 255, 0.65);
+  color: #0f172a;
+}
+
+.dtr-preset-btn.is-active {
+  background-color: #1b5e20;
+  color: #ffffff;
+  box-shadow: 0 2px 5px rgba(27, 94, 32, 0.25);
+}
+
+.dtr-preset-title {
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+}
+
+.dtr-preset-sub {
+  font-size: 0.62rem;
+  font-weight: 500;
+  opacity: 0.78;
+  line-height: 1.1;
+  margin-top: 1px;
+}
+
+:global(body.body--dark) .dtr-preset-segmented {
+  background-color: #1e293b;
+  border-color: #334155;
+}
+
+:global(body.body--dark) .dtr-preset-btn {
+  color: #cbd5e1;
+}
+
+:global(body.body--dark) .dtr-preset-btn:hover:not(.is-active) {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
 }
 
 .header-date-picker.is-active:hover {

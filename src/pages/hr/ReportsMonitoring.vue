@@ -4,9 +4,6 @@
       <div class="row items-start justify-between q-col-gutter-md">
         <div class="col-12 col-md">
           <h1 class="text-h4 text-weight-bold q-mt-none q-mb-xs">Reports Monitoring</h1>
-          <p class="text-body2 text-grey-7 q-mb-none">
-            Select a report type, apply filters, and generate outputs.
-          </p>
         </div>
         <div class="col-12 col-md-auto">
           <div class="row no-wrap q-gutter-sm justify-end items-center report-header-actions">
@@ -22,7 +19,7 @@
               unelevated
               color="primary"
               icon="file_download"
-              label="Export Report"
+              label="Export"
               no-caps
             >
               <q-list dense>
