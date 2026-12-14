@@ -172,7 +172,7 @@
                 size="13px"
                 aria-hidden="true"
               />
-              {{ props.row.is_access_control_owner ? 'System Owner' : 'HR Staff Admin' }}
+              {{ props.row.is_access_control_owner ? 'HR Admin' : 'HR Staff' }}
             </span>
             <span
               v-if="props.row.is_access_control_owner"
@@ -367,7 +367,7 @@
             class="rounded-borders q-px-sm text-weight-medium"
             @click="openPermissionDialog(props.row)"
           >
-            <q-tooltip>View owner permissions (read-only)</q-tooltip>
+            <q-tooltip>View HR Admin permissions (read-only)</q-tooltip>
           </q-btn>
         </q-td>
       </template>
@@ -567,8 +567,8 @@ const selectedAccount = ref(null)
 
 const roleFilterOptions = [
   { label: 'All Roles', value: 'all' },
-  { label: 'System Owners', value: 'owner' },
-  { label: 'HR Staff Admins', value: 'staff' },
+  { label: 'HR Admins', value: 'owner' },
+  { label: 'HR Staff', value: 'staff' },
 ]
 
 const scopeFilterOptions = [
@@ -673,7 +673,7 @@ const kpiCards = computed(() => [
   },
   {
     key: 'owners',
-    label: 'Protected Owners',
+    label: 'HR Admins',
     value: stats.value.protectedOwners,
     hint: 'Always full access',
     icon: 'shield',

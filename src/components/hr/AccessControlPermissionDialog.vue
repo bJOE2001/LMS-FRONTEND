@@ -34,7 +34,7 @@
                   size="12px"
                   aria-hidden="true"
                 />
-                {{ account?.is_access_control_owner ? 'System Owner' : 'HR Staff Admin' }}
+                {{ account?.is_access_control_owner ? 'HR Admin' : 'HR Staff' }}
               </span>
             </div>
             <div class="text-caption ac-text-muted font-mono q-mt-xs">
@@ -63,7 +63,7 @@
           <q-icon name="lock" color="primary" aria-hidden="true" />
         </template>
         <div class="text-caption">
-          <strong>System Owner:</strong> All features are always enabled and cannot be changed.
+          <strong>HR Admin:</strong> All features are always enabled and cannot be changed.
         </div>
       </q-banner>
 
