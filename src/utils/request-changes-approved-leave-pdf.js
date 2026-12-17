@@ -345,15 +345,19 @@ function resolveDepartmentHeadName(source, app = null) {
   }
 
   // 4. Department recommendation approval from workflow logs (ADMIN_APPROVED)
-  const logs = Array.isArray(primarySource.logs)
-    ? primarySource.logs
-    : Array.isArray(primarySource.status_history)
-      ? primarySource.status_history
-      : Array.isArray(rawSource.logs)
-        ? rawSource.logs
-        : Array.isArray(appSource.logs)
-          ? appSource.logs
-          : []
+  const logs = Array.isArray(primarySource.status_history)
+    ? primarySource.status_history
+    : Array.isArray(primarySource.logs)
+      ? primarySource.logs
+      : Array.isArray(rawSource.status_history)
+        ? rawSource.status_history
+        : Array.isArray(rawSource.logs)
+          ? rawSource.logs
+          : Array.isArray(appSource.status_history)
+            ? appSource.status_history
+            : Array.isArray(appSource.logs)
+              ? appSource.logs
+              : []
 
   const adminApprovedLog = logs.find(
     (log) => String(log?.action || '').toUpperCase() === 'ADMIN_APPROVED',

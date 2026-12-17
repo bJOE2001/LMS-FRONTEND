@@ -42,15 +42,11 @@ import { useQuasar } from 'quasar'
 import VueApexCharts from 'vue3-apexcharts'
 
 const props = defineProps({
-  applications: {
-    type: Array,
-    default: () => [],
-  },
   loading: {
     type: Boolean,
     default: false,
   },
-  analytics: {
+  trends: {
     type: Object,
     default: null,
   },
@@ -60,7 +56,7 @@ const props = defineProps({
   },
 })
 
-const hasChartData = computed(() => (props.applications?.length || 0) > 0 || Boolean(props.analytics))
+const hasChartData = computed(() => Boolean(props.trends))
 
 const chartRoot = ref(null)
 let chartTitleCleanupObserver = null
@@ -95,18 +91,6 @@ const chartMarkerStrokeColor = computed(() => (isDark.value ? '#1b2330' : '#ffff
 const monthLabels = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const trendChartHeight = computed(() => ($q.screen.lt.lg ? 165 : 185))
 
-function getApplicationDate(application) {
-  return (
-    application?.dateFiled ??
-    application?.date_filed ??
-    application?.created_at ??
-    application?.startDate ??
-    application?.start_date ??
-    null
-  )
-}
-
-
 function normalizeTrendBuckets(rawBuckets) {
   return Array.from({ length: 12 }, (_unused, monthIndex) => {
     const parsed = Number(rawBuckets?.[monthIndex] ?? 0)
@@ -115,51 +99,14 @@ function normalizeTrendBuckets(rawBuckets) {
   })
 }
 
-function normalizeStatusKey(value) {
-  return String(value || '')
-    .trim()
-    .toUpperCase()
-    .replace(/[\s-]+/g, '_')
-}
-
-function isApprovedApplication(application) {
-  const candidates = [
-    application?.rawStatus,
-    application?.raw_status,
-    application?.status,
-  ]
-
-  return candidates.some((statusValue) => normalizeStatusKey(statusValue) === 'APPROVED')
-}
-
 const resolvedTrendYearLabel = computed(() => {
-  const parsed = Number(props.analytics?.trend_year)
+  const parsed = Number(props.trends?.year)
   if (!Number.isFinite(parsed) || parsed < 2000) return props.trendYearLabel
   return Math.round(parsed)
 })
 
 const monthlyLeaveTrend = computed(() => {
-  const hasBackendMonthlyTrend = props.analytics && typeof props.analytics === 'object' && props.analytics.monthly_leave_trend != null
-  if (hasBackendMonthlyTrend) {
-    return normalizeTrendBuckets(props.analytics.monthly_leave_trend)
-  }
-
-  const buckets = Array(12).fill(0)
-
-  for (const application of props.applications) {
-    if (!isApprovedApplication(application)) continue
-
-    const rawDate = getApplicationDate(application)
-    if (!rawDate) continue
-
-    const parsedDate = new Date(rawDate)
-    if (Number.isNaN(parsedDate.getTime())) continue
-    if (parsedDate.getFullYear() !== resolvedTrendYearLabel.value) continue
-
-    buckets[parsedDate.getMonth()] += 1
-  }
-
-  return buckets
+  return normalizeTrendBuckets(props.trends?.monthly_totals)
 })
 
 const trendChartSeries = computed(() => [

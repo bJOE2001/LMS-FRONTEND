@@ -404,9 +404,11 @@ function normalizeBackendApplicationShape(application, index = 0) {
     application?.application_type ??
       (normalizedLeaveType.toLowerCase() === 'coc application' ? 'COC' : 'LEAVE'),
   )
-  const normalizedLeaveBalances = Array.isArray(application?.leaveBalances)
-    ? [...application.leaveBalances]
-    : null
+  const normalizedLeaveBalances = Array.isArray(application?.leave_balances)
+    ? [...application.leave_balances]
+    : Array.isArray(application?.leaveBalances)
+      ? [...application.leaveBalances]
+      : null
   const normalizedRecallSelectedDates = Array.isArray(application?.recall_selected_dates)
     ? [...application.recall_selected_dates]
     : Array.isArray(application?.recallSelectedDates)
@@ -3755,7 +3757,9 @@ function resolveHrActor(app) {
 }
 
 function resolveFinalApprovalDateValue(app) {
-  if (app?.hr_action_at) return app.hr_action_at
+  if (app?.hr_action_at || app?.hr_approved_at) {
+    return app?.hr_action_at || app?.hr_approved_at
+  }
 
   const historyEntry = resolveHrApprovalHistoryEntry(app)
   return resolveStatusHistoryTimestamp(historyEntry) || null

@@ -50,7 +50,12 @@
               v-for="item in statusBreakdownItems"
               :key="item.key"
               class="manpower-stat-card"
-              :class="`manpower-stat-card--${item.variant}`"
+              :class="[
+                `manpower-stat-card--${item.variant}`,
+                { 'manpower-stat-card--clickable': item.interactive },
+              ]"
+              :role="item.interactive ? 'button' : undefined"
+              :tabindex="item.interactive ? 0 : undefined"
             >
               <div class="manpower-stat-card__top">
                 <span class="manpower-stat-card__label-wrap">
@@ -66,6 +71,13 @@
                   <span class="manpower-stat-card__count tabular-nums">
                     {{ formatCount(item.count) }}
                   </span>
+                  <q-icon
+                    v-if="item.interactive"
+                    name="expand_more"
+                    size="15px"
+                    class="manpower-stat-card__chevron"
+                    aria-hidden="true"
+                  />
                 </div>
               </div>
 
@@ -75,6 +87,44 @@
                   :style="{ width: `${item.pctValue}%` }"
                 />
               </div>
+
+              <q-tooltip v-if="item.interactive" anchor="top middle" self="bottom middle">
+                Click to view leave breakdown
+              </q-tooltip>
+
+              <q-menu
+                v-if="item.key === 'onLeave' && item.interactive"
+                anchor="bottom right"
+                self="top right"
+                :offset="[0, 6]"
+                class="manpower-leave-popover"
+              >
+                <div class="manpower-leave-popover__header">
+                  <span class="manpower-leave-popover__title">On Leave by Type</span>
+                  <span class="manpower-leave-popover__total tabular-nums">
+                    {{ formatCount(normalizedSnapshot.onLeaveCount) }}
+                  </span>
+                </div>
+                <div class="manpower-leave-popover__list">
+                  <div
+                    v-for="(entry, idx) in normalizedSnapshot.onLeaveBreakdown"
+                    :key="entry.label"
+                    class="manpower-leave-popover__row"
+                  >
+                    <span class="manpower-leave-popover__label-wrap">
+                      <span
+                        class="manpower-leave-popover__dot"
+                        :style="{ backgroundColor: getLeaveSliceColor(idx) }"
+                        aria-hidden="true"
+                      />
+                      <span class="manpower-leave-popover__label">{{ entry.label }}</span>
+                    </span>
+                    <span class="manpower-leave-popover__count tabular-nums">
+                      {{ formatCount(entry.count) }}
+                    </span>
+                  </div>
+                </div>
+              </q-menu>
             </div>
           </div>
         </div>
@@ -118,6 +168,7 @@ const props = defineProps({
       presentPercentage: 0,
       absentPercentage: 0,
       onLeavePercentage: 0,
+      onLeaveBreakdown: [],
     }),
   },
 })
@@ -168,6 +219,14 @@ const normalizedSnapshot = computed(() => {
     Number(s.absentCount ?? Math.max(safeActiveEmployeeCount.value - presentCount - onLeaveCount, 0)),
     0,
   )
+  const onLeaveBreakdown = Array.isArray(s.onLeaveBreakdown)
+    ? s.onLeaveBreakdown
+        .map((entry) => ({
+          label: String(entry?.label || 'Other Leave').trim() || 'Other Leave',
+          count: Math.max(Number(entry?.count || 0), 0),
+        }))
+        .filter((entry) => entry.count > 0)
+    : []
 
   return {
     presentCount,
@@ -176,6 +235,7 @@ const normalizedSnapshot = computed(() => {
     presentPercentage: Math.max(Number(s.presentPercentage || 0), 0),
     absentPercentage: Math.max(Number(s.absentPercentage || 0), 0),
     onLeavePercentage: Math.max(Number(s.onLeavePercentage || 0), 0),
+    onLeaveBreakdown,
   }
 })
 
@@ -197,6 +257,7 @@ const statusBreakdownItems = computed(() => {
       icon: 'check_circle',
       count: s.presentCount,
       pctValue: s.presentCount > 0 ? Math.max(clampPct(s.presentPercentage), 2) : 0,
+      interactive: false,
     },
     {
       key: 'absent',
@@ -205,6 +266,7 @@ const statusBreakdownItems = computed(() => {
       icon: 'cancel',
       count: s.absentCount,
       pctValue: s.absentCount > 0 ? Math.max(clampPct(s.absentPercentage), 2) : 0,
+      interactive: false,
     },
     {
       key: 'onLeave',
@@ -213,18 +275,75 @@ const statusBreakdownItems = computed(() => {
       icon: 'event_busy',
       count: s.onLeaveCount,
       pctValue: s.onLeaveCount > 0 ? Math.max(clampPct(s.onLeavePercentage), 2) : 0,
+      interactive: s.onLeaveCount > 0 && s.onLeaveBreakdown.length > 0,
     },
   ]
 })
 
-const manpowerChartSeries = computed(() => {
-  const rawSeries = [
-    normalizedSnapshot.value.presentCount,
-    normalizedSnapshot.value.absentCount,
-    normalizedSnapshot.value.onLeaveCount,
+const LEAVE_TYPE_SLICE_COLORS = [
+  '#f59e0b',
+  '#fb923c',
+  '#eab308',
+  '#8b5cf6',
+  '#0ea5e9',
+  '#ec4899',
+  '#14b8a6',
+  '#6366f1',
+]
+
+function getLeaveSliceColor(index) {
+  return LEAVE_TYPE_SLICE_COLORS[index % LEAVE_TYPE_SLICE_COLORS.length]
+}
+
+const chartSlices = computed(() => {
+  const s = normalizedSnapshot.value
+  const totalActive = Math.max(
+    safeActiveEmployeeCount.value,
+    s.presentCount + s.absentCount + s.onLeaveCount,
+  )
+  const toPct = (count) => (totalActive > 0 ? (count / totalActive) * 100 : 0)
+
+  const slices = [
+    {
+      label: 'Present',
+      count: s.presentCount,
+      pct: s.presentPercentage,
+      color: '#16a34a',
+    },
+    {
+      label: 'Absent',
+      count: s.absentCount,
+      pct: s.absentPercentage,
+      color: '#ef4444',
+    },
   ]
+
+  if (s.onLeaveBreakdown.length > 0) {
+    s.onLeaveBreakdown.forEach((entry, idx) => {
+      slices.push({
+        label: entry.label,
+        count: entry.count,
+        pct: toPct(entry.count),
+        color: getLeaveSliceColor(idx),
+      })
+    })
+  } else {
+    slices.push({
+      label: 'On Leave',
+      count: s.onLeaveCount,
+      pct: s.onLeavePercentage,
+      color: '#f59e0b',
+    })
+  }
+
+  return slices
+})
+
+const manpowerChartSeries = computed(() => {
+  const rawSeries = chartSlices.value.map((slice) => slice.count)
   const total = rawSeries.reduce((sum, val) => sum + val, 0)
-  const minSlice = total > 0 ? total * 0.025 : 0
+  const minSliceRatio = chartSlices.value.length > 3 ? 0.018 : 0.025
+  const minSlice = total > 0 ? total * minSliceRatio : 0
   return rawSeries.map((val) => (val > 0 ? Math.max(val, minSlice) : 0))
 })
 
@@ -245,8 +364,8 @@ const manpowerChartOptions = computed(() => ({
   theme: {
     mode: isDark.value ? 'dark' : 'light',
   },
-  labels: ['Present', 'Absent', 'On Leave'],
-  colors: ['#16a34a', '#ef4444', '#f59e0b'],
+  labels: chartSlices.value.map((slice) => slice.label),
+  colors: chartSlices.value.map((slice) => slice.color),
   dataLabels: {
     enabled: false,
   },
@@ -271,18 +390,9 @@ const manpowerChartOptions = computed(() => ({
   tooltip: {
     y: {
       formatter: (_countValue, options) => {
-        const countByIndex = [
-          normalizedSnapshot.value.presentCount,
-          normalizedSnapshot.value.absentCount,
-          normalizedSnapshot.value.onLeaveCount,
-        ]
-        const pctByIndex = [
-          normalizedSnapshot.value.presentPercentage,
-          normalizedSnapshot.value.absentPercentage,
-          normalizedSnapshot.value.onLeavePercentage,
-        ]
-        const actualCount = countByIndex[options.seriesIndex] || 0
-        const pct = Number(pctByIndex[options.seriesIndex] || 0).toFixed(2)
+        const slice = chartSlices.value[options.seriesIndex]
+        const actualCount = slice?.count || 0
+        const pct = Number(slice?.pct || 0).toFixed(2)
         return `${formatCount(actualCount)} (${pct}%)`
       },
     },
@@ -505,6 +615,134 @@ onBeforeUnmount(() => {
 
 .manpower-stat-card--leave {
   --stat-accent: #f59e0b;
+}
+
+.manpower-stat-card--clickable {
+  cursor: pointer;
+}
+
+.manpower-stat-card--clickable:focus-visible {
+  outline: 2px solid #f59e0b;
+  outline-offset: 1px;
+}
+
+.manpower-stat-card__chevron {
+  color: #64748b;
+  margin-left: -2px;
+}
+
+:global(.manpower-leave-popover) {
+  min-width: 220px;
+  max-width: 290px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background-color: #ffffff;
+  box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.14);
+  overflow: hidden;
+}
+
+:global(.manpower-leave-popover__header) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  background-color: #fffbeb;
+  border-bottom: 1px solid #fde68a;
+}
+
+:global(.manpower-leave-popover__title) {
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #92400e;
+}
+
+:global(.manpower-leave-popover__total) {
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #92400e;
+  background-color: #fde68a;
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+:global(.manpower-leave-popover__list) {
+  padding: 6px 12px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+:global(.manpower-leave-popover__row) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 0;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+:global(.manpower-leave-popover__row:last-child) {
+  border-bottom: none;
+}
+
+:global(.manpower-leave-popover__label-wrap) {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+:global(.manpower-leave-popover__dot) {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+:global(.manpower-leave-popover__label) {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: #334155;
+}
+
+:global(.manpower-leave-popover__count) {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #0f172a;
+  flex-shrink: 0;
+}
+
+:global(body.body--dark .manpower-leave-popover) {
+  background-color: var(--dm-surface-2, #212b3a);
+  border-color: var(--dm-border, #324258);
+}
+
+:global(body.body--dark .manpower-leave-popover__header) {
+  background-color: rgba(245, 158, 11, 0.14);
+  border-bottom-color: rgba(245, 158, 11, 0.28);
+}
+
+:global(body.body--dark .manpower-leave-popover__title) {
+  color: #fcd34d;
+}
+
+:global(body.body--dark .manpower-leave-popover__total) {
+  background-color: rgba(245, 158, 11, 0.25);
+  color: #fde68a;
+}
+
+:global(body.body--dark .manpower-leave-popover__row) {
+  border-bottom-color: var(--dm-border, #324258);
+}
+
+:global(body.body--dark .manpower-leave-popover__label) {
+  color: var(--dm-text-secondary, #cad5e4);
+}
+
+:global(body.body--dark .manpower-leave-popover__count) {
+  color: var(--dm-text-primary, #e6edf5);
 }
 
 .manpower-stat-card__top {

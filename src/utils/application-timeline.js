@@ -84,7 +84,7 @@ export function isBoilerplateTimelineDescription(text) {
 export function getTimelineEntryRemarks(entry) {
   const remarksCandidate = String(entry?.remarks || '').trim()
   const descriptionCandidate = String(entry?.description || '').trim()
-  const actor = String(entry?.actor || entry?.action_by || '').trim().toLowerCase()
+  const actor = String(entry?.actor || entry?.actor_name || entry?.action_by || '').trim().toLowerCase()
 
   const candidate =
     remarksCandidate && !isBoilerplateTimelineDescription(remarksCandidate)

@@ -51,8 +51,7 @@
         <HrLeaveTrendAreaChart
           class="compact-panel"
           :loading="loading"
-          :applications="dashboardApplications"
-          :analytics="dashboardData.analytics"
+          :trends="dashboardData.trends"
           :trend-year-label="trendYearLabel"
         />
       </div>
@@ -60,10 +59,11 @@
       <div class="col-12 col-md-6">
         <HrLeaveTypeLineChart
           class="compact-panel"
-          :loading="loading"
-          :applications="dashboardApplications"
-          :analytics="dashboardData.analytics"
+          :loading="loading || trendsReloading"
+          :trends="dashboardData.trends"
+          :selected-office="selectedTrendOffice"
           :trend-year-label="trendYearLabel"
+          @update:selected-office="onTrendOfficeChange"
         />
       </div>
     </div>
@@ -133,11 +133,13 @@ function normalizeEmploymentBreakdown(source) {
   return breakdown
 }
 
-function emptyDashboardAnalytics() {
+function emptyDashboardTrends() {
   return {
-    trend_year: new Date().getFullYear(),
-    monthly_leave_trend: Array.from({ length: 12 }, () => 0),
-    leave_type_monthly_trend: {},
+    year: new Date().getFullYear(),
+    office: null,
+    monthly_totals: Array.from({ length: 12 }, () => 0),
+    by_leave_type: {},
+    offices: [],
   }
 }
 
@@ -159,79 +161,53 @@ function normalizeLeaveTypeMonthlyTrend(value) {
   }, {})
 }
 
-function normalizeDashboardAnalytics(value) {
-  if (!value || typeof value !== 'object') return emptyDashboardAnalytics()
+function normalizeDashboardTrends(value) {
+  if (!value || typeof value !== 'object') return emptyDashboardTrends()
 
-  const trendYear = Number(value.trend_year)
+  const trendYear = Number(value.year)
+  const offices = Array.isArray(value.offices)
+    ? value.offices
+        .filter((opt) => opt && typeof opt === 'object' && String(opt.value || '').trim() !== '')
+        .map((opt) => ({
+          label: String(opt.label || opt.value).trim(),
+          value: String(opt.value).trim(),
+        }))
+    : []
+
   return {
-    trend_year:
+    year:
       Number.isFinite(trendYear) && trendYear >= 2000
         ? Math.round(trendYear)
         : new Date().getFullYear(),
-    monthly_leave_trend: normalizeTrendBuckets(value.monthly_leave_trend),
-    leave_type_monthly_trend: normalizeLeaveTypeMonthlyTrend(value.leave_type_monthly_trend),
+    office: typeof value.office === 'string' && value.office.trim() ? value.office.trim() : null,
+    monthly_totals: normalizeTrendBuckets(value.monthly_totals),
+    by_leave_type: normalizeLeaveTypeMonthlyTrend(value.by_leave_type),
+    offices,
   }
-}
-
-function getApplicationEmploymentTypeKey(application) {
-  const candidates = [
-    application?.employment_status,
-    application?.employmentStatus,
-    application?.appointment_status,
-    application?.appointmentStatus,
-    application?.employee_status,
-    application?.employeeStatus,
-    application?.status_type,
-    application?.statusType,
-    application?.employee?.status,
-    application?.employee?.employment_status,
-    application?.employee?.employmentStatus,
-    application?.user?.status,
-    application?.user?.employment_status,
-    application?.user?.employmentStatus,
-  ]
-
-  for (const candidate of candidates) {
-    const normalizedKey = normalizeEmploymentTypeKey(candidate)
-    if (normalizedKey) return normalizedKey
-  }
-
-  return ''
-}
-
-function buildEmploymentBreakdown(applications) {
-  const breakdown = emptyEmploymentBreakdown()
-
-  for (const application of applications) {
-    const normalizedKey = getApplicationEmploymentTypeKey(application)
-    if (!normalizedKey) continue
-    breakdown[normalizedKey] += 1
-  }
-
-  return breakdown
 }
 
 const loading = ref(!hrDashboardStore.dashboardLoaded)
 const kpiReloading = ref(false)
+const trendsReloading = ref(false)
 const hasLoadedOnce = ref(hrDashboardStore.dashboardLoaded)
 const kpiStartDate = ref('')
 const kpiEndDate = ref('')
+const selectedTrendOffice = ref('ALL')
 const dashboardData = ref({
-  total_count: 0,
-  pending_count: 0,
-  approved_count: 0,
-  rejected_count: 0,
-  recalled_count: 0,
-  analytics: null,
-  kpi_breakdown: {
-    total: emptyEmploymentBreakdown(),
+  summary: {
+    total: 0,
+    pending: 0,
+    approved: 0,
+    rejected: 0,
+    recalled: 0,
+    by_employment_status: emptyEmploymentBreakdown(),
   },
+  trends: null,
 })
-const dashboardApplications = ref([])
 const activeEmployeeCount = ref(0)
-const manpowerToday = ref(null)
+const manpowerSnapshot = ref(null)
 const trendYearLabel = computed(() => {
-  const parsed = Number(dashboardData.value.analytics?.trend_year)
+  const parsed = Number(dashboardData.value.trends?.year)
   if (!Number.isFinite(parsed) || parsed < 2000) return new Date().getFullYear()
   return Math.round(parsed)
 })
@@ -304,46 +280,6 @@ function syncPendingReminderNotification(pendingCount) {
   })
 }
 
-function mergeStatus(app) {
-  if (isCancelledApplication(app)) return 'Cancelled'
-
-  const raw = String(app.rawStatus || '').toUpperCase()
-  const status = String(app.status || '').toUpperCase()
-
-  if (raw.includes('PENDING') || status.includes('PENDING')) return 'Pending'
-  if (raw.includes('APPROVED') || status.includes('APPROVED')) return 'Approved'
-  if (raw.includes('RECALLED') || status.includes('RECALLED')) return 'Recalled'
-  if (
-    raw.includes('REJECTED') ||
-    raw.includes('DISAPPROVED') ||
-    status.includes('REJECTED') ||
-    status.includes('DISAPPROVED')
-  ) {
-    return 'Disapproved'
-  }
-
-  return app.status || ''
-}
-
-function isCancelledApplication(app) {
-  const explicitCancelled = app?.cancelled
-  if (explicitCancelled === true || explicitCancelled === 1) return true
-  if (typeof explicitCancelled === 'string') {
-    const normalized = explicitCancelled.trim().toLowerCase()
-    if (normalized === '1' || normalized === 'true' || normalized === 'yes') return true
-  }
-
-  if (app?.cancelled_at || app?.cancelled_by) return true
-
-  const statusCandidates = [app?.status, app?.displayStatus]
-  if (statusCandidates.some((value) => /\bcancelled\b/i.test(String(value || '').trim()))) {
-    return true
-  }
-
-  const remarksCandidates = [app?.remarks, app?.cancellation_reason, app?.rejection_reason]
-  return remarksCandidates.some((value) => /^cancelled\b/i.test(String(value || '').trim()))
-}
-
 function toIsoDate(value) {
   const rawValue = String(value || '').trim()
   if (!rawValue) return ''
@@ -380,64 +316,20 @@ function resolveKpiDateRange(value) {
     : { from: resolvedTo, to: resolvedFrom }
 }
 
-function enumerateDateRange(startDateValue, endDateValue) {
-  const startDate = toIsoDate(startDateValue)
-  const endDate = toIsoDate(endDateValue)
-  if (!startDate || !endDate) return []
-
-  const start = new Date(`${startDate}T00:00:00`)
-  const end = new Date(`${endDate}T00:00:00`)
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return []
-
-  const first = start <= end ? start : end
-  const last = start <= end ? end : start
-  const dates = []
-
-  for (let cursor = new Date(first); cursor <= last; cursor.setDate(cursor.getDate() + 1)) {
-    const year = cursor.getFullYear()
-    const month = String(cursor.getMonth() + 1).padStart(2, '0')
-    const day = String(cursor.getDate()).padStart(2, '0')
-    dates.push(`${year}-${month}-${day}`)
-  }
-
-  return dates
-}
-
-function getApplicationLeaveDates(application) {
-  if (application?.is_monetization) return []
-
-  if (Array.isArray(application?.selected_dates) && application.selected_dates.length) {
-    return [...new Set(application.selected_dates.map((date) => toIsoDate(date)).filter(Boolean))]
-  }
-
-  const startDate = application?.startDate ?? application?.start_date
-  const endDate = application?.endDate ?? application?.end_date ?? startDate
-  return enumerateDateRange(startDate, endDate)
-}
-
-function getEmployeeKey(application) {
-  const key =
-    application?.employee_control_no ??
-    application?.employeeControlNo ??
-    application?.user_id ??
-    application?.employeeName
-  return String(key || '').trim()
-}
-
 const normalizedKpiDateRange = computed(() =>
   resolveKpiDateRange({ from: kpiStartDate.value, to: kpiEndDate.value }),
 )
 
 const kpiCardMetrics = computed(() => ({
-  total_count: Math.max(Number(dashboardData.value.total_count || 0), 0),
-  pending_count: Math.max(Number(dashboardData.value.pending_count || 0), 0),
-  approved_count: Math.max(Number(dashboardData.value.approved_count || 0), 0),
-  rejected_count: Math.max(Number(dashboardData.value.rejected_count || 0), 0),
-  recalled_count: Math.max(Number(dashboardData.value.recalled_count || 0), 0),
+  total_count: Math.max(Number(dashboardData.value.summary?.total || 0), 0),
+  pending_count: Math.max(Number(dashboardData.value.summary?.pending || 0), 0),
+  approved_count: Math.max(Number(dashboardData.value.summary?.approved || 0), 0),
+  rejected_count: Math.max(Number(dashboardData.value.summary?.rejected || 0), 0),
+  recalled_count: Math.max(Number(dashboardData.value.summary?.recalled || 0), 0),
 }))
 
 const manpowerCurrentDateIso = computed(() => {
-  return getCurrentIsoDate()
+  return manpowerSnapshot.value?.date || getCurrentIsoDate()
 })
 
 const manpowerCurrentDateLabel = computed(() => {
@@ -451,58 +343,36 @@ const manpowerCurrentDateLabel = computed(() => {
 })
 
 const manpowerCurrentSnapshot = computed(() => {
-  const apiManpower = manpowerToday.value
-  if (apiManpower && typeof apiManpower === 'object') {
-    const totalActive = Math.max(Number(apiManpower.total_active ?? activeEmployeeCount.value ?? 0), 0)
-    const presentCount = Math.min(Math.max(Number(apiManpower.present_count || 0), 0), totalActive)
-    const onLeaveCount = Math.min(
-      Math.max(Number(apiManpower.on_leave_count || 0), 0),
-      Math.max(totalActive - presentCount, 0),
-    )
-    const absentCount = Math.max(
-      Number(apiManpower.absent_count ?? totalActive - presentCount - onLeaveCount),
-      0,
-    )
-    const toPct = (count) => (totalActive ? Number(((count / totalActive) * 100).toFixed(2)) : 0)
-
-    return {
-      totalActive,
-      presentCount,
-      absentCount,
-      onLeaveCount,
-      presentPercentage: Number(apiManpower.present_percentage ?? toPct(presentCount)),
-      absentPercentage: Number(apiManpower.absent_percentage ?? toPct(absentCount)),
-      onLeavePercentage: Number(apiManpower.on_leave_percentage ?? toPct(onLeaveCount)),
-    }
-  }
-
-  const todayIsoDate = manpowerCurrentDateIso.value
-  const onLeaveEmployeeKeys = new Set()
-
-  for (const application of dashboardApplications.value) {
-    if (mergeStatus(application) !== 'Approved') continue
-
-    const employeeKey = getEmployeeKey(application)
-    if (!employeeKey) continue
-
-    const leaveDates = getApplicationLeaveDates(application)
-    if (leaveDates.includes(todayIsoDate)) onLeaveEmployeeKeys.add(employeeKey)
-  }
-
-  const totalActive = Math.max(Number(activeEmployeeCount.value || 0), 0)
-  const presentCount = 0
-  const onLeaveCount = Math.min(onLeaveEmployeeKeys.size, totalActive)
-  const absentCount = Math.max(totalActive - presentCount - onLeaveCount, 0)
+  const m = manpowerSnapshot.value
+  const totalActive = Math.max(Number(m?.total_active ?? activeEmployeeCount.value ?? 0), 0)
+  const presentCount = Math.min(Math.max(Number(m?.present?.count || 0), 0), totalActive)
+  const onLeaveCount = Math.min(
+    Math.max(Number(m?.on_leave?.count || 0), 0),
+    Math.max(totalActive - presentCount, 0),
+  )
+  const absentCount = Math.max(
+    Number(m?.absent?.count ?? totalActive - presentCount - onLeaveCount),
+    0,
+  )
   const toPct = (count) => (totalActive ? Number(((count / totalActive) * 100).toFixed(2)) : 0)
+  const onLeaveBreakdown = Array.isArray(m?.on_leave?.by_type)
+    ? m.on_leave.by_type
+        .map((entry) => ({
+          label: String(entry?.label || 'Other Leave').trim() || 'Other Leave',
+          count: Math.max(Number(entry?.count || 0), 0),
+        }))
+        .filter((entry) => entry.count > 0)
+    : []
 
   return {
     totalActive,
     presentCount,
     absentCount,
     onLeaveCount,
-    presentPercentage: toPct(presentCount),
-    absentPercentage: toPct(absentCount),
-    onLeavePercentage: toPct(onLeaveCount),
+    presentPercentage: Number(m?.present?.percentage ?? toPct(presentCount)),
+    absentPercentage: Number(m?.absent?.percentage ?? toPct(absentCount)),
+    onLeavePercentage: Number(m?.on_leave?.percentage ?? toPct(onLeaveCount)),
+    onLeaveBreakdown,
   }
 })
 
@@ -511,7 +381,7 @@ const totalApplicationsBreakdown = computed(() => {
     return emptyEmploymentBreakdown()
   }
 
-  return normalizeEmploymentBreakdown(dashboardData.value.kpi_breakdown?.total)
+  return normalizeEmploymentBreakdown(dashboardData.value.summary?.by_employment_status)
 })
 
 const EMPLOYMENT_TYPE_BREAKDOWN_CARDS = [
@@ -587,38 +457,34 @@ function resetKpiDateRangeToToday() {
 }
 
 function applyDashboardData(data) {
-  const applications = Array.isArray(data?.applications) ? data.applications : []
-  const visibleApplications = applications.filter((application) => !isCancelledApplication(application))
-  dashboardApplications.value = visibleApplications
+  const summary = data?.summary ?? {}
+  const manpower = data?.manpower ?? null
 
-  activeEmployeeCount.value = Number(data?.active_employees || 0)
-  manpowerToday.value = data?.manpower_today ?? null
-
-  const pendingFromApps = visibleApplications.filter((app) => mergeStatus(app) === 'Pending').length
-  const approvedFromApps = visibleApplications.filter((app) => mergeStatus(app) === 'Approved').length
-  const rejectedFromApps = visibleApplications.filter((app) => mergeStatus(app) === 'Disapproved').length
-  const recalledFromApps = visibleApplications.filter((app) => mergeStatus(app) === 'Recalled').length
+  activeEmployeeCount.value = Number(manpower?.total_active || 0)
+  manpowerSnapshot.value = manpower
 
   dashboardData.value = {
-    total_count: Number(data?.total_count ?? visibleApplications.length ?? 0),
-    pending_count: Number(data?.pending_count ?? pendingFromApps),
-    approved_count: Number(data?.approved_count ?? approvedFromApps),
-    rejected_count: Number(data?.rejected_count ?? rejectedFromApps),
-    recalled_count: Number(data?.recalled_count ?? recalledFromApps),
-    analytics:
-      data?.analytics && typeof data.analytics === 'object'
-        ? normalizeDashboardAnalytics(data.analytics)
-        : null,
-    kpi_breakdown: data?.kpi_breakdown ?? {
-      total: buildEmploymentBreakdown(visibleApplications),
+    summary: {
+      total: Number(summary.total ?? 0),
+      pending: Number(summary.pending ?? 0),
+      approved: Number(summary.approved ?? 0),
+      rejected: Number(summary.rejected ?? 0),
+      recalled: Number(summary.recalled ?? 0),
+      by_employment_status: normalizeEmploymentBreakdown(summary.by_employment_status),
     },
+    trends:
+      data?.trends && typeof data.trends === 'object'
+        ? normalizeDashboardTrends(data.trends)
+        : null,
   }
 }
 
-async function fetchDashboard({ force = false, kpiOnly = false } = {}) {
+async function fetchDashboard({ force = false, kpiOnly = false, trendsOnly = false } = {}) {
   const range = normalizedKpiDateRange.value
 
-  if (hasLoadedOnce.value || kpiOnly) {
+  if (trendsOnly) {
+    trendsReloading.value = true
+  } else if (hasLoadedOnce.value || kpiOnly) {
     kpiReloading.value = true
   } else {
     loading.value = true
@@ -628,10 +494,13 @@ async function fetchDashboard({ force = false, kpiOnly = false } = {}) {
     const data = await hrDashboardStore.fetchDashboard({
       from: range.from,
       to: range.to,
+      office: selectedTrendOffice.value,
       force,
     })
     applyDashboardData(data)
-    maybeShowPendingReminder()
+    if (!trendsOnly) {
+      maybeShowPendingReminder()
+    }
   } catch (err) {
     const msg = resolveApiErrorMessage(err, 'Unable to load HR dashboard data right now.')
     $q.notify({ type: 'negative', message: msg, position: 'top' })
@@ -639,7 +508,13 @@ async function fetchDashboard({ force = false, kpiOnly = false } = {}) {
     hasLoadedOnce.value = true
     loading.value = false
     kpiReloading.value = false
+    trendsReloading.value = false
   }
+}
+
+function onTrendOfficeChange(nextOffice) {
+  selectedTrendOffice.value = nextOffice && String(nextOffice).trim() ? String(nextOffice).trim() : 'ALL'
+  void fetchDashboard({ trendsOnly: true })
 }
 
 function goToApplications(status, extraQuery = {}) {

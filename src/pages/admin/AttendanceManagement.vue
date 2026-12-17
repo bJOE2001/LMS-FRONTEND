@@ -1044,83 +1044,144 @@ const isPrintDisabled = computed(() => {
   return !dtrData.value || dtrLoading.value
 })
 
-async function handlePrintDtr() {
-  if (multiPrintLoading.value) return
+function handlePrintDtr() {
+  if (!props.showPrint || multiPrintLoading.value) return
 
   const targets = checkedControlNos.value
-  if (
+  const isSingleCurrentPrint =
     targets.length === 0 ||
     (targets.length === 1 &&
       targets[0] === selectedDtrEmployee.value?.control_no &&
       dtrData.value &&
       !dtrLoading.value)
-  ) {
-    if (!dtrData.value || dtrLoading.value) return
-    previewDtrRef.value?.triggerPrint()
+
+  if (isSingleCurrentPrint && (!dtrData.value || dtrLoading.value)) {
     return
   }
 
-  multiPrintLoading.value = true
-  multiPrintEntries.value = []
-  const printTab = openCscForm48PrintTab(`CSC Form 48 (${targets.length} Personnel)`)
-
-  try {
+  $q.dialog({
+    title: 'Confirm DTR Print',
+    message:
+      'Existing overrides in this coverage period will be locked after printing and can only be removed via a Delete Request. Continue to print?',
+    ok: {
+      label: 'Print',
+      color: 'green-9',
+      unelevated: true,
+      noCaps: true,
+    },
+    cancel: {
+      label: 'Cancel',
+      flat: true,
+      color: 'grey-7',
+      noCaps: true,
+    },
+    persistent: true,
+  }).onOk(async () => {
     const { from, to } = normalizedDtrCustomRange.value
-    const [fromY, fromM] = from.split('-').map(Number)
 
-    const res = await attendanceStore.fetchBulkDtr({
-      controlNos: targets,
-      startDate: from,
-      endDate: to,
-      year: fromY,
-      month: fromM,
-    })
+    if (isSingleCurrentPrint) {
+      const controlNo = selectedDtrEmployee.value?.control_no || dtrData.value?.employee?.control_no
+      if (!controlNo) return
 
-    const entries = res?.employees_dtr || []
-    if (entries.length === 0) {
-      if (printTab && !printTab.closed) printTab.close()
-      $q.notify({
-        type: 'warning',
-        message: 'No DTR records found for the selected employees and coverage period.',
-        position: 'top',
-      })
+      try {
+        await attendanceStore.logDtrPrint({
+          controlNos: [controlNo],
+          startDate: from,
+          endDate: to,
+          printMode: 'single',
+        })
+        previewDtrRef.value?.triggerPrint()
+        await fetchEmployeeDtr(controlNo)
+      } catch (err) {
+        console.error('Failed to log DTR print:', err)
+        $q.notify({
+          type: 'negative',
+          message: err.response?.data?.message || 'Failed to record DTR print. Printing was cancelled.',
+          position: 'top',
+        })
+      }
       return
     }
 
-    multiPrintPeriod.value = res?.period || {}
-    multiPrintDepartmentHeads.value = res?.department_heads || []
-    multiPrintEntries.value = entries
-
-    await nextTick()
-
-    const sheets = multiPrintContainerRef.value?.querySelectorAll('.csc-sheet-wrapper')
-    if (!sheets || sheets.length === 0) {
-      if (printTab && !printTab.closed) printTab.close()
-      $q.notify({
-        type: 'warning',
-        message: 'No printable DTR sheets available.',
-        position: 'top',
-      })
-      return
-    }
-
-    await printBatchCscForm48({
-      elements: Array.from(sheets),
-      title: `CSC Form 48 (${entries.length} Personnel)`,
-      targetWindow: printTab,
-    })
-  } catch (err) {
-    if (printTab && !printTab.closed) printTab.close()
-    console.error('Failed to prepare DTR for printing:', err)
-    $q.notify({
-      type: 'negative',
-      message: err.response?.data?.message || 'Failed to generate DTR for selected employees.',
-      position: 'top',
-    })
-  } finally {
+    multiPrintLoading.value = true
     multiPrintEntries.value = []
-    multiPrintLoading.value = false
-  }
+    const printTab = openCscForm48PrintTab(`CSC Form 48 (${targets.length} Personnel)`)
+
+    try {
+      const [fromY, fromM] = from.split('-').map(Number)
+
+      const res = await attendanceStore.fetchBulkDtr({
+        controlNos: targets,
+        startDate: from,
+        endDate: to,
+        year: fromY,
+        month: fromM,
+      })
+
+      const entries = res?.employees_dtr || []
+      if (entries.length === 0) {
+        if (printTab && !printTab.closed) printTab.close()
+        $q.notify({
+          type: 'warning',
+          message: 'No DTR records found for the selected employees and coverage period.',
+          position: 'top',
+        })
+        return
+      }
+
+      multiPrintPeriod.value = res?.period || {}
+      multiPrintDepartmentHeads.value = res?.department_heads || []
+      multiPrintEntries.value = entries
+
+      await nextTick()
+
+      const sheets = multiPrintContainerRef.value?.querySelectorAll('.csc-sheet-wrapper')
+      if (!sheets || sheets.length === 0) {
+        if (printTab && !printTab.closed) printTab.close()
+        $q.notify({
+          type: 'warning',
+          message: 'No printable DTR sheets available.',
+          position: 'top',
+        })
+        return
+      }
+
+      const printedControlNos = entries
+        .map((entry) => entry.employee?.control_no)
+        .filter(Boolean)
+
+      await attendanceStore.logDtrPrint({
+        controlNos: printedControlNos,
+        startDate: from,
+        endDate: to,
+        printMode: 'batch',
+      })
+
+      await printBatchCscForm48({
+        elements: Array.from(sheets),
+        title: `CSC Form 48 (${entries.length} Personnel)`,
+        targetWindow: printTab,
+      })
+
+      if (
+        selectedDtrEmployee.value?.control_no &&
+        printedControlNos.includes(selectedDtrEmployee.value.control_no)
+      ) {
+        await fetchEmployeeDtr(selectedDtrEmployee.value.control_no)
+      }
+    } catch (err) {
+      if (printTab && !printTab.closed) printTab.close()
+      console.error('Failed to prepare DTR for printing:', err)
+      $q.notify({
+        type: 'negative',
+        message: err.response?.data?.message || 'Failed to generate DTR for selected employees.',
+        position: 'top',
+      })
+    } finally {
+      multiPrintEntries.value = []
+      multiPrintLoading.value = false
+    }
+  })
 }
 
 /**

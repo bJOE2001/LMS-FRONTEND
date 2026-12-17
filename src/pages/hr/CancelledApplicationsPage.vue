@@ -334,9 +334,9 @@ function buildCancelledTimeline(app) {
   const employeeName = formatEmployeeName(app) || 'Employee'
   const entries = []
 
-  const rawLogs = (Array.isArray(app.logs) && app.logs.length > 0)
-    ? app.logs
-    : (Array.isArray(app.status_history) ? app.status_history : [])
+  const rawLogs = (Array.isArray(app.status_history) && app.status_history.length > 0)
+    ? app.status_history
+    : (Array.isArray(app.logs) ? app.logs : [])
 
   const sortedLogs = [...rawLogs].sort((a, b) => {
     const timeA = new Date(a.created_at || 0).getTime()
@@ -600,12 +600,15 @@ async function openTimeline(app) {
   try {
     const { data } = await api.get(`/hr/leave-applications/${app.id}`)
     if (data?.application) {
+      const detailHistory = Array.isArray(data.application.status_history) && data.application.status_history.length > 0
+        ? data.application.status_history
+        : (Array.isArray(data.application.logs) && data.application.logs.length > 0
+            ? data.application.logs
+            : (Array.isArray(app.status_history) ? app.status_history : (Array.isArray(app.logs) ? app.logs : [])))
       selectedApp.value = {
         ...app,
         ...data.application,
-        logs: (Array.isArray(data.application.logs) && data.application.logs.length > 0)
-          ? data.application.logs
-          : (Array.isArray(app.logs) ? app.logs : []),
+        status_history: detailHistory,
       }
     }
   } catch {

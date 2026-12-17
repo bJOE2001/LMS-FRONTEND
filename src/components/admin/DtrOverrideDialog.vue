@@ -46,14 +46,14 @@
           />
         </div>
 
-        <!-- Edge-case Guard: Selected period contains a protected biometric punch -->
+        <!-- Edge-case Guard: Selected period contains a protected biometric punch or printed override -->
         <div
-          v-if="hasLockedBiometricSlot"
+          v-if="hasLockedSlot"
           class="biometric-guard-note row items-start no-wrap q-gutter-x-sm q-mb-md"
         >
           <q-icon name="lock" size="16px" class="text-amber-9 q-mt-xs" />
           <span class="text-caption text-amber-10 text-weight-medium">
-            This period includes a protected biometric punch and cannot be overwritten directly. Select a different period or request deletion on the biometric cell.
+            {{ lockGuardMessage }}
           </span>
         </div>
 
@@ -71,13 +71,13 @@
               dense
               outlined
               :placeholder="slotPlaceholder"
-              :disable="hasLockedBiometricSlot"
+              :disable="hasLockedSlot"
               class="popup-time-input font-mono"
               autofocus
             >
               <template #append>
                 <q-icon
-                  v-if="slotTime && !hasLockedBiometricSlot"
+                  v-if="slotTime && !hasLockedSlot"
                   name="clear"
                   size="14px"
                   class="cursor-pointer text-grey-5"
@@ -115,7 +115,7 @@
               :options="remarkOptionsList"
               :display-value="selectedRemarkDisplayLabel"
               :loading="loadingRemarks"
-              :disable="hasLockedBiometricSlot"
+              :disable="hasLockedSlot"
               :rules="[val => !!val || 'Reason / Remarks is required']"
               lazy-rules="ondemand"
               hide-bottom-space
@@ -131,7 +131,7 @@
                   v-model="slotCustomRemark"
                   dense
                   outlined
-                  :disable="hasLockedBiometricSlot"
+                  :disable="hasLockedSlot"
                   :rules="[val => !!(val && val.trim()) || 'Please specify remark']"
                   lazy-rules="ondemand"
                   hide-bottom-space
@@ -169,7 +169,7 @@
           no-caps
           label="Save"
           class="save-btn text-weight-bold q-px-lg"
-          :disable="hasLockedBiometricSlot"
+          :disable="hasLockedSlot"
           :loading="submitting"
           @click="submitOverride"
         />
@@ -226,8 +226,16 @@ const slotTime = ref('')
 const slotRemark = ref(null)
 const slotCustomRemark = ref('')
 
+function isPrintedLockedSlot(dtr, slotKey) {
+  return Array.isArray(dtr?.printed_locked_slots) && dtr.printed_locked_slots.includes(slotKey)
+}
+
+function isSlotLocked(dtr, slotKey) {
+  return isBiometricSlot(dtr, slotKey) || isPrintedLockedSlot(dtr, slotKey)
+}
+
 function isScopeLocked(scope) {
-  return getSlotsForScope(scope, activeSlot.value).some((s) => isBiometricSlot(props.dtr, s))
+  return getSlotsForScope(scope, activeSlot.value).some((s) => isSlotLocked(props.dtr, s))
 }
 
 const applyScopeOptions = computed(() => [
@@ -372,7 +380,23 @@ const lockedBiometricSlots = computed(() => {
   return targetSlots.value.filter((s) => isBiometricSlot(props.dtr, s))
 })
 
+const lockedPrintedSlots = computed(() => {
+  return targetSlots.value.filter((s) => isPrintedLockedSlot(props.dtr, s))
+})
+
 const hasLockedBiometricSlot = computed(() => lockedBiometricSlots.value.length > 0)
+const hasLockedPrintedSlot = computed(() => lockedPrintedSlots.value.length > 0)
+const hasLockedSlot = computed(() => hasLockedBiometricSlot.value || hasLockedPrintedSlot.value)
+
+const lockGuardMessage = computed(() => {
+  if (hasLockedBiometricSlot.value && hasLockedPrintedSlot.value) {
+    return 'This period includes a protected biometric punch and an already-printed override. Select a different period or request deletion on the locked cell.'
+  }
+  if (hasLockedPrintedSlot.value) {
+    return 'This overridden entry has already been printed and cannot be edited directly. Submit a DTR Delete Request to clear it first.'
+  }
+  return 'This period includes a protected biometric punch and cannot be overwritten directly. Select a different period or request deletion on the biometric cell.'
+})
 
 function hasRealPunch(val) {
   return Boolean(val && val !== '-' && val !== '—')
@@ -539,10 +563,12 @@ function closeDialog() {
 
 async function submitOverride() {
   if (!props.controlNo || !props.date) return
-  if (hasLockedBiometricSlot.value) {
+  if (hasLockedSlot.value) {
     $q.notify({
       type: 'warning',
-      message: 'Biometric punches cannot be modified or cleared directly. Submit a Delete Request instead.',
+      message: hasLockedPrintedSlot.value && !hasLockedBiometricSlot.value
+        ? 'Printed overridden entries cannot be edited directly. Submit a Delete Request instead.'
+        : 'Biometric punches cannot be modified or cleared directly. Submit a Delete Request instead.',
       position: 'top',
     })
     return

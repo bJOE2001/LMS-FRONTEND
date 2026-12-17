@@ -107,8 +107,20 @@
                     </td>
                     <td class="text-right">
                       <q-badge
-                        :color="item.source === 'biometric' ? 'amber-2' : 'green-1'"
-                        :text-color="item.source === 'biometric' ? 'amber-10' : 'green-10'"
+                        :color="
+                          item.source === 'biometric'
+                            ? 'amber-2'
+                            : item.isPrintedLocked
+                              ? 'blue-grey-2'
+                              : 'green-1'
+                        "
+                        :text-color="
+                          item.source === 'biometric'
+                            ? 'amber-10'
+                            : item.isPrintedLocked
+                              ? 'blue-grey-10'
+                              : 'green-10'
+                        "
                         class="text-weight-bold"
                       >
                         {{ item.sourceLabel }}
@@ -423,12 +435,17 @@ const deletableSlotSummaries = computed(() => {
     const rmk = getSlotNonTimeRemark(adjusted, s)
     if (!rawTime && !rmk) return
     const isBio = isBiometricSlot(dtr, s)
+    const isPrintedLocked =
+      !isBio &&
+      Array.isArray(dtr?.printed_locked_slots) &&
+      dtr.printed_locked_slots.includes(s)
     list.push({
       key: s,
       label: getSlotShortLabel(s),
       displayValue: rmk || rawTime,
       source: isBio ? 'biometric' : 'override',
-      sourceLabel: isBio ? 'Fingerprint' : 'Manual',
+      isPrintedLocked,
+      sourceLabel: isBio ? 'Fingerprint' : isPrintedLocked ? 'Printed Override' : 'Manual',
     })
   })
   return list

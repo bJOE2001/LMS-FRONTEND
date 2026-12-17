@@ -68,7 +68,7 @@
                 icon="print"
                 label="Print"
                 class="text-weight-bold q-px-md"
-                @click="triggerPrint"
+                @click="handleToolbarPrint"
               >
                 <q-tooltip class="bg-dark text-white">Print Civil Service Form No. 48</q-tooltip>
               </q-btn>
@@ -1540,11 +1540,13 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useQuasar } from 'quasar'
 import { api } from 'boot/axios'
+import { useAttendanceStore } from 'src/stores/attendance-store'
 import { generateCscBarcodeSvg, printCscForm48 } from 'src/utils/csc-form-48-print'
 import DtrOverrideDialog from 'src/components/admin/DtrOverrideDialog.vue'
 import DtrDeleteRequestDialog from 'src/components/admin/DtrDeleteRequestDialog.vue'
 
 const $q = useQuasar()
+const attendanceStore = useAttendanceStore()
 
 const MONTH_NAMES = [
   'JANUARY',
@@ -1608,7 +1610,7 @@ const props = defineProps({
   },
 })
 
-const emit = defineEmits(['update:customDateRange', 'adjust', 'adjust-saved'])
+const emit = defineEmits(['update:customDateRange', 'adjust', 'adjust-saved', 'printed'])
 
 // Time Override & Delete Request Dialog State
 const showOverrideDialog = ref(false)
@@ -1627,6 +1629,10 @@ function hasRealPunchValue(val) {
 
 function isRecordSlotBiometric(record, slotKey) {
   return hasRealPunchValue(record?.[slotKey]) && !isRecordSlotAdjusted(record, slotKey)
+}
+
+function isRecordSlotPrintedLocked(record, slotKey) {
+  return Array.isArray(record?.printed_locked_slots) && record.printed_locked_slots.includes(slotKey)
 }
 
 function hasManualEntryInSlot(record, slotKey) {
@@ -1699,6 +1705,13 @@ function openTimeOverride(row, slotKey = 'am_arrival', event = null) {
 
   // 2. Protected biometric punch -> open dedicated Delete Request dialog directly
   if (cellSlots.some((s) => isRecordSlotBiometric(row.record, s))) {
+    showCellMenu.value = false
+    showDeleteRequestDialog.value = true
+    return
+  }
+
+  // 2b. Printed override lock -> cannot edit directly; open Delete Request dialog
+  if (cellSlots.some((s) => isRecordSlotPrintedLocked(row.record, s))) {
     showCellMenu.value = false
     showDeleteRequestDialog.value = true
     return
@@ -2482,8 +2495,12 @@ function getSlotTooltip(row, slotKey, slotLabel) {
       pendingSuffix
     )
   }
+  const isPrintedLocked = isRecordSlotPrintedLocked(row?.record, slotKey)
   const slotText = getSlotOverrideText(row?.record, slotKey)
   if (slotText) {
+    if (isPrintedLocked && !isReadonly) {
+      return `Day ${row.dayNumber} ${slotLabel}: ${slotText} (Printed override locked — click to request deletion)` + pendingSuffix
+    }
     return (
       (isReadonly
         ? `Day ${row.dayNumber} ${slotLabel}: ${slotText}`
@@ -2493,6 +2510,9 @@ function getSlotTooltip(row, slotKey, slotLabel) {
   if (isRecordSlotAdjusted(row?.record, slotKey)) {
     const reason =
       row.record?.adjustment_remarks || row.record?.adjustment_reason || 'Manually Adjusted'
+    if (isPrintedLocked && !isReadonly) {
+      return `Day ${row.dayNumber} ${slotLabel}: ${reason} (Printed override locked — click to request deletion)` + pendingSuffix
+    }
     return (
       (isReadonly
         ? `Day ${row.dayNumber} ${slotLabel}: ${reason}`
@@ -2886,6 +2906,49 @@ function triggerPrint() {
     element: printAreaRef.value,
     employeeName: employeeDisplayName.value,
     periodLabel: customRangeDisplayLabel.value,
+  })
+}
+
+function handleToolbarPrint() {
+  if (!props.showPrint) return
+  const controlNo = controlNumber.value
+  const { from, to } = normalizedCustomRange.value
+
+  $q.dialog({
+    title: 'Confirm DTR Print',
+    message:
+      'Existing overrides in this coverage period will be locked after printing and can only be removed via a Delete Request. Continue to print?',
+    ok: {
+      label: 'Print',
+      color: 'green-9',
+      unelevated: true,
+      noCaps: true,
+    },
+    cancel: {
+      label: 'Cancel',
+      flat: true,
+      color: 'grey-7',
+      noCaps: true,
+    },
+    persistent: true,
+  }).onOk(async () => {
+    try {
+      await attendanceStore.logDtrPrint({
+        controlNos: [controlNo],
+        startDate: from,
+        endDate: to,
+        printMode: 'single',
+      })
+      triggerPrint()
+      emit('printed', { controlNo, startDate: from, endDate: to })
+    } catch (err) {
+      console.error('Failed to log DTR print:', err)
+      $q.notify({
+        type: 'negative',
+        message: err.response?.data?.message || 'Failed to record DTR print. Printing was cancelled.',
+        position: 'top',
+      })
+    }
   })
 }
 

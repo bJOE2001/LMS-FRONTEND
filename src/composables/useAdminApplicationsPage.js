@@ -6104,7 +6104,7 @@ export function useAdminApplicationsPage() {
   }
 
   function resolveFinalApprovalDateValue(app) {
-    return app?.hr_action_at || app?.reviewed_at || null
+    return app?.hr_action_at || app?.hr_approved_at || app?.reviewed_at || null
   }
 
   function getStatusHistoryEntries(app) {

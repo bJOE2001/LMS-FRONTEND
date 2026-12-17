@@ -8,17 +8,16 @@ export const useHrDashboardStore = defineStore('hrDashboard', () => {
   const dashboardLoaded = ref(false)
   const rawDashboardData = ref(null)
   const activeEmployeeCount = ref(0)
-  const dashboardApplications = ref([])
   const dashboardData = ref({
-    total_count: 0,
-    pending_count: 0,
-    approved_count: 0,
-    rejected_count: 0,
-    recalled_count: 0,
-    analytics: null,
-    kpi_breakdown: {
-      total: { elective: 0, co_terminous: 0, regular: 0, casual: 0 },
+    summary: {
+      total: 0,
+      pending: 0,
+      approved: 0,
+      rejected: 0,
+      recalled: 0,
+      by_employment_status: { elective: 0, co_terminous: 0, regular: 0, casual: 0 },
     },
+    trends: null,
   })
 
   // ─── Departments State ─────────────────────────────────────────────
@@ -41,14 +40,16 @@ export const useHrDashboardStore = defineStore('hrDashboard', () => {
   // ─── Actions ───────────────────────────────────────────────────────
 
   /**
-   * Fetch HR Dashboard overview & metrics (optionally scoped by KPI date range).
+   * Fetch HR Dashboard overview & metrics (optionally scoped by KPI date range and trend office).
    */
   async function fetchDashboard(options = {}) {
     const normalizedOptions = typeof options === 'boolean' ? { force: options } : (options ?? {})
     const force = Boolean(normalizedOptions.force)
     const from = typeof normalizedOptions.from === 'string' ? normalizedOptions.from.trim() : ''
     const to = typeof normalizedOptions.to === 'string' ? normalizedOptions.to.trim() : ''
-    const cacheKey = `${from || 'ALL'}_${to || 'ALL'}`
+    const rawOffice = typeof normalizedOptions.office === 'string' ? normalizedOptions.office.trim() : ''
+    const office = rawOffice && rawOffice !== 'ALL' ? rawOffice : ''
+    const cacheKey = `${from || 'ALL'}_${to || 'ALL'}_${office || 'ALL'}`
 
     if (!force && dashboardCache.value[cacheKey]) {
       rawDashboardData.value = dashboardCache.value[cacheKey]
@@ -66,6 +67,7 @@ export const useHrDashboardStore = defineStore('hrDashboard', () => {
         const params = {}
         if (from) params.from = from
         if (to) params.to = to
+        if (office) params.office = office
 
         const { data } = await api.get('/hr/dashboard', { params })
         dashboardCache.value[cacheKey] = data
@@ -172,7 +174,6 @@ export const useHrDashboardStore = defineStore('hrDashboard', () => {
     dashboardCache.value = {}
     activeDashboardPromises.clear()
     activeEmployeeCount.value = 0
-    dashboardApplications.value = []
     departmentsLoaded.value = false
     departments.value = []
     allDepartmentOptions.value = []
@@ -186,7 +187,6 @@ export const useHrDashboardStore = defineStore('hrDashboard', () => {
     dashboardLoaded,
     rawDashboardData,
     dashboardData,
-    dashboardApplications,
     activeEmployeeCount,
     fetchDashboard,
 

@@ -1,4 +1,4 @@
-import { defineStore } from 'pinia'
+import { defineStore, acceptHMRUpdate } from 'pinia'
 import { ref, computed } from 'vue'
 import { api } from 'boot/axios'
 
@@ -382,6 +382,16 @@ export const useAttendanceStore = defineStore('attendance', () => {
     }
   }
 
+  async function logDtrPrint({ controlNos, startDate, endDate, printMode = 'single' }) {
+    const res = await api.post('/attendance/dtr/log-print', {
+      control_nos: controlNos,
+      start_date: startDate,
+      end_date: endDate,
+      print_mode: printMode,
+    })
+    return res.data
+  }
+
   function toggleBatchStatusSelection(statusKey) {
     const matchingRows = employeeRows.value.filter(
       (row) => getEmployeeStatusKey(row) === statusKey
@@ -536,6 +546,7 @@ export const useAttendanceStore = defineStore('attendance', () => {
     resetAllFilters,
     fetchEmployeeDtr,
     fetchBulkDtr,
+    logDtrPrint,
     toggleBatchStatusSelection,
     selectAllBatchEmployees,
     clearSelectedEmployees,
@@ -553,4 +564,8 @@ export const useAttendanceStore = defineStore('attendance', () => {
     deleteAdminDtrTransmittalReference,
   }
 })
+
+if (import.meta.hot) {
+  import.meta.hot.accept(acceptHMRUpdate(useAttendanceStore, import.meta.hot))
+}
 

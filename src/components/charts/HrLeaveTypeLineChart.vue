@@ -16,7 +16,7 @@
 
         <div class="trend-panel-filters">
           <q-select
-            v-model="officeFilter"
+            :model-value="selectedOffice"
             :options="officeFilterOptions"
             emit-value
             map-options
@@ -25,6 +25,7 @@
             label="Office"
             class="trend-panel-filter-select"
             :disable="loading"
+            @update:model-value="emit('update:selectedOffice', $event || 'ALL')"
           />
           <q-select
             v-model="leaveTypeFilter"
@@ -63,20 +64,20 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useQuasar } from 'quasar'
 import VueApexCharts from 'vue3-apexcharts'
-import { formatOfficeAbbreviation, resolveOfficeAcronymLabel } from 'src/utils/office-acronym'
+import { formatOfficeAbbreviation } from 'src/utils/office-acronym'
 
 const props = defineProps({
-  applications: {
-    type: Array,
-    default: () => [],
-  },
   loading: {
     type: Boolean,
     default: false,
   },
-  analytics: {
+  trends: {
     type: Object,
     default: null,
+  },
+  selectedOffice: {
+    type: String,
+    default: 'ALL',
   },
   trendYearLabel: {
     type: Number,
@@ -84,7 +85,9 @@ const props = defineProps({
   },
 })
 
-const hasChartData = computed(() => (props.applications?.length || 0) > 0 || Boolean(props.analytics))
+const emit = defineEmits(['update:selectedOffice'])
+
+const hasChartData = computed(() => Boolean(props.trends))
 
 const $q = useQuasar()
 const isDark = computed(() => $q.dark.isActive)
@@ -93,9 +96,7 @@ const chartAxisColor = computed(() => (isDark.value ? '#bdd0e5' : '#6b7280'))
 const chartMarkerStrokeColor = computed(() => (isDark.value ? '#1b2330' : '#ffffff'))
 const monthLabels = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const leaveTypeChartPalette = ['#1e88e5', '#43a047', '#fb8c00', '#8e24aa', '#e53935', '#00897b', '#6d4c41', '#7cb342', '#3949ab', '#f4511e']
-const ALL_OFFICES_FILTER = '__ALL_OFFICES__'
 const leaveTypeFilter = ref('All')
-const officeFilter = ref(ALL_OFFICES_FILTER)
 const trendChartHeight = computed(() => ($q.screen.lt.lg ? 165 : 185))
 const chartRoot = ref(null)
 let chartTitleCleanupObserver = null
@@ -122,42 +123,6 @@ function syncNativeChartTitleCleanup() {
   nextTick(removeNativeChartTitleTooltip)
 }
 
-function getApplicationDate(application) {
-  return (
-    application?.dateFiled ??
-    application?.date_filed ??
-    application?.created_at ??
-    application?.startDate ??
-    application?.start_date ??
-    null
-  )
-}
-
-function normalizeOfficeName(value) {
-  const normalized = String(value || '').trim()
-  return normalized || 'Unassigned'
-}
-
-function getApplicationOffice(application) {
-  const candidates = [
-    application?.office,
-    application?.department,
-    application?.office_name,
-    application?.department_name,
-    application?.employee?.office,
-    application?.employee?.department,
-    application?.user?.department_name,
-  ]
-
-  for (const candidate of candidates) {
-    const normalized = String(candidate || '').trim()
-    if (normalized) return normalizeOfficeName(normalized)
-  }
-
-  return 'Unassigned'
-}
-
-
 function normalizeTrendBuckets(rawBuckets) {
   return Array.from({ length: 12 }, (_unused, monthIndex) => {
     const parsed = Number(rawBuckets?.[monthIndex] ?? 0)
@@ -166,64 +131,25 @@ function normalizeTrendBuckets(rawBuckets) {
   })
 }
 
-function normalizeStatusKey(value) {
-  return String(value || '')
-    .trim()
-    .toUpperCase()
-    .replace(/[\s-]+/g, '_')
-}
-
-function isApprovedApplication(application) {
-  const candidates = [
-    application?.rawStatus,
-    application?.raw_status,
-    application?.status,
-  ]
-
-  return candidates.some((statusValue) => normalizeStatusKey(statusValue) === 'APPROVED')
-}
-
 const resolvedTrendYearLabel = computed(() => {
-  const parsed = Number(props.analytics?.trend_year)
+  const parsed = Number(props.trends?.year)
   if (!Number.isFinite(parsed) || parsed < 2000) return props.trendYearLabel
   return Math.round(parsed)
 })
 
 const officeFilterOptions = computed(() => {
-  const apiOfficeOptions = props.analytics?.office_options
-  if (Array.isArray(apiOfficeOptions)) {
-    return [
-      { label: 'All Offices', value: ALL_OFFICES_FILTER },
-      ...apiOfficeOptions
-        .filter((option) => option && typeof option === 'object' && String(option.value || '').trim() !== '')
-        .map((option) => ({
-          label: String(option.label || '').trim() || formatOfficeAbbreviation(option.value),
-          value: String(option.value).trim(),
-        })),
-    ]
-  }
-
-  const officeLabelsByKey = new Map()
-
-  for (const application of props.applications) {
-    if (!isApprovedApplication(application)) continue
-    const office = getApplicationOffice(application)
-    const acronym = resolveOfficeAcronymLabel(application)
-    const displayLabel = acronym || formatOfficeAbbreviation(office)
-    const existingLabel = officeLabelsByKey.get(office)
-
-    if (!existingLabel || (existingLabel === office && acronym)) {
-      officeLabelsByKey.set(office, displayLabel)
-    }
+  const apiOfficeOptions = props.trends?.offices
+  if (!Array.isArray(apiOfficeOptions)) {
+    return [{ label: 'All Offices', value: 'ALL' }]
   }
 
   return [
-    { label: 'All Offices', value: ALL_OFFICES_FILTER },
-    ...Array.from(officeLabelsByKey.entries())
-      .sort(([, leftLabel], [, rightLabel]) => leftLabel.localeCompare(rightLabel))
-      .map(([office, displayLabel]) => ({
-        label: displayLabel,
-        value: office,
+    { label: 'All Offices', value: 'ALL' },
+    ...apiOfficeOptions
+      .filter((option) => option && typeof option === 'object' && String(option.value || '').trim() !== '')
+      .map((option) => ({
+        label: String(option.label || '').trim() || formatOfficeAbbreviation(option.value),
+        value: String(option.value).trim(),
       })),
   ]
 })
@@ -232,8 +158,8 @@ watch(
   officeFilterOptions,
   (options) => {
     const optionValues = options.map((option) => option.value)
-    if (!optionValues.includes(officeFilter.value)) {
-      officeFilter.value = ALL_OFFICES_FILTER
+    if (props.selectedOffice !== 'ALL' && !optionValues.includes(props.selectedOffice)) {
+      emit('update:selectedOffice', 'ALL')
     }
   },
   { immediate: true },
@@ -250,76 +176,26 @@ function normalizeLeaveTypeName(value) {
   return 'Unknown'
 }
 
-function getApplicationLeaveType(application) {
-  const leaveTypeValue =
-    application?.leaveType ??
-    application?.leave_type_name ??
-    application?.leaveTypeName ??
-    application?.leave_type ??
-    application?.leaveType?.name ??
-    application?.leave?.name
-
-  return normalizeLeaveTypeName(leaveTypeValue)
-}
-
 const leaveTypeMonthlyTrendMap = computed(() => {
   const trendMap = new Map()
-  const leaveTypeTrendPayload = props.analytics?.leave_type_monthly_trend
-  const leaveTypeByOfficePayload = props.analytics?.leave_type_monthly_trend_by_office
-  const shouldUseAnalyticsPayload = officeFilter.value === ALL_OFFICES_FILTER
-
-  const appendTrendObject = (sourceObject) => {
-    for (const [rawLeaveType, buckets] of Object.entries(sourceObject)) {
-      const leaveTypeName = normalizeLeaveTypeName(rawLeaveType)
-      const normalizedBuckets = normalizeTrendBuckets(buckets)
-      const existingBuckets = trendMap.get(leaveTypeName)
-
-      if (existingBuckets) {
-        trendMap.set(
-          leaveTypeName,
-          existingBuckets.map((count, index) => count + normalizedBuckets[index]),
-        )
-      } else {
-        trendMap.set(leaveTypeName, normalizedBuckets)
-      }
-    }
-  }
-
-  if (shouldUseAnalyticsPayload && leaveTypeTrendPayload && typeof leaveTypeTrendPayload === 'object') {
-    appendTrendObject(leaveTypeTrendPayload)
+  const leaveTypeTrendPayload = props.trends?.by_leave_type
+  if (!leaveTypeTrendPayload || typeof leaveTypeTrendPayload !== 'object') {
     return trendMap
   }
 
-  if (!shouldUseAnalyticsPayload && leaveTypeByOfficePayload && typeof leaveTypeByOfficePayload === 'object') {
-    const officeTrend = leaveTypeByOfficePayload[officeFilter.value]
-    if (officeTrend && typeof officeTrend === 'object') {
-      appendTrendObject(officeTrend)
+  for (const [rawLeaveType, buckets] of Object.entries(leaveTypeTrendPayload)) {
+    const leaveTypeName = normalizeLeaveTypeName(rawLeaveType)
+    const normalizedBuckets = normalizeTrendBuckets(buckets)
+    const existingBuckets = trendMap.get(leaveTypeName)
+
+    if (existingBuckets) {
+      trendMap.set(
+        leaveTypeName,
+        existingBuckets.map((count, index) => count + normalizedBuckets[index]),
+      )
+    } else {
+      trendMap.set(leaveTypeName, normalizedBuckets)
     }
-    return trendMap
-  }
-
-  for (const application of props.applications) {
-    if (!isApprovedApplication(application)) continue
-
-    const rawDate = getApplicationDate(application)
-    if (!rawDate) continue
-
-    const parsedDate = new Date(rawDate)
-    if (Number.isNaN(parsedDate.getTime())) continue
-    if (parsedDate.getFullYear() !== resolvedTrendYearLabel.value) continue
-    if (
-      officeFilter.value !== ALL_OFFICES_FILTER &&
-      getApplicationOffice(application) !== officeFilter.value
-    ) {
-      continue
-    }
-
-    const leaveTypeName = getApplicationLeaveType(application)
-    if (!trendMap.has(leaveTypeName)) {
-      trendMap.set(leaveTypeName, Array(12).fill(0))
-    }
-
-    trendMap.get(leaveTypeName)[parsedDate.getMonth()] += 1
   }
 
   return trendMap
