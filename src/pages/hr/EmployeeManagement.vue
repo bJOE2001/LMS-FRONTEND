@@ -4631,12 +4631,16 @@ function normalizeLedgerRow(entry, index) {
     isRestoration:
       Boolean(entry?.restoration_id || entry?.restorationId) ||
       (typeof entry?.id === 'string' && entry.id.startsWith('restoration-')),
+    transaction_type: entry?.transaction_type || entry?.transactionType || 'restore',
     restored_days:
       entry?.restored_days ||
       entry?.amount ||
       entry?.vacation_earned ||
       entry?.sick_earned ||
       entry?.other_earned ||
+      entry?.vacation_abs_und_wp ||
+      entry?.sick_abs_und ||
+      entry?.other_abs_und ||
       null,
     target_leave: entry?.target_leave || entry?.targetLeave || null,
     target_leave_type_id: entry?.target_leave_type_id || entry?.targetLeaveTypeId || null,
