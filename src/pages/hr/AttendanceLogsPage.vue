@@ -17,12 +17,12 @@
     <DataFilterBar
       v-model:search="searchTerm"
       search-placeholder="Search employee, control no, PIN, device, office..."
-      search-class="col-12 col-sm-7 col-md-8"
+      search-class="col-12 col-md-6"
       :loading="loading && rows.length === 0"
-      :skeleton-filter-count="1"
+      :skeleton-filter-count="2"
       :skeleton-has-action="false"
     >
-      <div class="col-12 col-sm-5 col-md-4">
+      <div class="col-12 col-sm-6 col-md-3">
         <q-select
           v-model="filters.department_id"
           :options="officeOptions"
@@ -34,6 +34,20 @@
           dense
           options-dense
           label="Office"
+        />
+      </div>
+      <div class="col-12 col-sm-6 col-md-3">
+        <q-select
+          v-model="filters.verify_type"
+          :options="verifyTypeOptions"
+          option-label="label"
+          option-value="value"
+          emit-value
+          map-options
+          outlined
+          dense
+          options-dense
+          label="Verify Mode"
         />
       </div>
     </DataFilterBar>
@@ -151,6 +165,7 @@ const {
   debounceMs: 400,
   initialFilters: {
     department_id: 'ALL',
+    verify_type: 'ALL',
     start_date: '',
     end_date: '',
   },
@@ -171,6 +186,9 @@ const {
 
     if (search) params.search = search
     if (activeFilters.department_id !== 'ALL') params.department_id = activeFilters.department_id
+    if (activeFilters.verify_type !== 'ALL' && activeFilters.verify_type !== null) {
+      params.verify_type = activeFilters.verify_type
+    }
     if (activeFilters.start_date) params.start_date = activeFilters.start_date
     if (activeFilters.end_date) params.end_date = activeFilters.end_date
 
@@ -205,6 +223,14 @@ const officeOptions = computed(() => [
     value: office.department_id,
   })),
 ])
+
+const verifyTypeOptions = [
+  { label: 'All Modes', value: 'ALL' },
+  { label: 'Password', value: 0 },
+  { label: 'Fingerprint', value: 1 },
+  { label: 'Card', value: 4 },
+  { label: 'Face', value: 15 },
+]
 
 const columns = [
   {
