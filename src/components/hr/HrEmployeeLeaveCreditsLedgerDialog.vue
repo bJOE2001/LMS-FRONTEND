@@ -301,7 +301,10 @@
                       :class="{
                         'ledger-table__row--blank': entry.isBlank,
                         'ledger-table__row--balance-forwarded': entry.isBalanceForwarded,
-                        'ledger-table__row--restoration': isRestorationEntry(entry),
+                        'ledger-table__row--restoration':
+                          isRestorationEntry(entry) && !isRestorationDeductionEntry(entry),
+                        'ledger-table__row--restoration-deduct':
+                          isRestorationDeductionEntry(entry),
                       }"
                     >
                       <td class="ledger-table__cell--period">{{ entry.period }}</td>
@@ -419,12 +422,12 @@
                             v-if="isRestorationEntry(entry) && canEditRestoration"
                             icon="edit"
                             size="xs"
-                            color="primary"
+                            :color="isRestorationDeductionEntry(entry) ? 'negative' : 'primary'"
                             flat
                             dense
                             round
                             class="q-pa-none"
-                            title="Edit this restoration"
+                            :title="isRestorationDeductionEntry(entry) ? 'Edit this deduction' : 'Edit this restoration'"
                             @click.stop="openEditRestoration(entry)"
                           />
                           <q-btn
@@ -436,7 +439,7 @@
                             dense
                             round
                             class="q-pa-none"
-                            title="Delete this restoration"
+                            :title="isRestorationDeductionEntry(entry) ? 'Delete this deduction' : 'Delete this restoration'"
                             :loading="deletingRestoration"
                             @click.stop="confirmDeleteRestoration(entry)"
                           />
@@ -826,6 +829,12 @@ function isRestorationEntry(entry) {
   )
 }
 
+function isRestorationDeductionEntry(entry) {
+  if (!entry || !isRestorationEntry(entry)) return false
+  const txType = String(entry.transaction_type || entry.rawEntry?.transaction_type || '').toLowerCase()
+  return txType === 'deduct'
+}
+
 function confirmDeleteRestoration(entry) {
   const restorationId = getRestorationId(entry)
   if (!restorationId) {
@@ -847,31 +856,45 @@ function confirmDeleteRestoration(entry) {
     return
   }
 
-  const restoredDaysDisplay =
-    entry.otherEarned ||
-    entry.vacationEarned ||
-    entry.sickEarned ||
-    entry.restored_days ||
-    entry.amount ||
-    'N/A'
+  const isDeduct = isRestorationDeductionEntry(entry)
+  const rawDaysDisplay = isDeduct
+    ? entry.otherAbsUndWp ||
+      entry.vacationAbsUndWp ||
+      entry.sickAbsUnd ||
+      entry.restored_days ||
+      entry.amount ||
+      'N/A'
+    : entry.otherEarned ||
+      entry.vacationEarned ||
+      entry.sickEarned ||
+      entry.restored_days ||
+      entry.amount ||
+      'N/A'
+  const restoredDaysDisplay = isDeduct
+    ? String(rawDaysDisplay).replace(/^[+-]/, '')
+    : rawDaysDisplay
   const particularsDisplay = entry.particulars || 'N/A'
   const periodDisplay = entry.period || entry.actionTaken || 'N/A'
   const leaveTypeDisplay = entry.leave_type_code || entry.leaveTypeCode || 'Leave Credits'
 
   $q.dialog({
-    title: 'Delete Restored Leave Entry',
+    title: isDeduct ? 'Delete Deduction / Cancel Recall Entry' : 'Delete Restored Leave Entry',
     message: `<div style="font-size: 0.95rem; line-height: 1.6;">
       <p style="margin-bottom: 8px; font-weight: 500; color: #b91c1c;">
-        Are you sure you want to delete this restored leave entry?
+        Are you sure you want to delete this ${isDeduct ? 'deduction' : 'restored leave'} entry?
       </p>
       <p style="margin-bottom: 12px; font-size: 0.85rem; color: #4b5563;">
-        Deleting this entry will remove it from the ledger and deduct the previously credited days back from the employee's balance.
+        ${
+          isDeduct
+            ? "Deleting this entry will remove it from the ledger and credit back (+days) the previously deducted days to the employee's balance."
+            : "Deleting this entry will remove it from the ledger and deduct the previously credited days back from the employee's balance."
+        }
       </p>
       <div style="background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; padding: 10px 14px;">
         <div style="margin-bottom: 4px;"><strong>Target Leave Type:</strong> ${leaveTypeDisplay}</div>
         <div style="margin-bottom: 4px;"><strong>Particulars:</strong> ${particularsDisplay}</div>
         <div style="margin-bottom: 4px;"><strong>Date / Period:</strong> ${periodDisplay}</div>
-        <div><strong>Restored Days:</strong> <span style="color: #b91c1c; font-weight: 700;">${restoredDaysDisplay}</span></div>
+        <div><strong>${isDeduct ? 'Credits to Refund' : 'Restored Days'}:</strong> <span style="color: ${isDeduct ? '#15803d' : '#b91c1c'}; font-weight: 700;">${isDeduct ? `+${restoredDaysDisplay}` : restoredDaysDisplay}</span></div>
       </div>
     </div>`,
     html: true,
@@ -1353,6 +1376,11 @@ function resolveBadgeColorClass(code) {
 
 .ledger-table__row--restoration td {
   background: #f0fdf4;
+  font-weight: 600;
+}
+
+.ledger-table__row--restoration-deduct td {
+  background: #fef2f2;
   font-weight: 600;
 }
 
