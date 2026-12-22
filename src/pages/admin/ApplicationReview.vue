@@ -90,6 +90,7 @@ import StatusBadge from 'components/StatusBadge.vue'
 import PrintLeaveApplicationSignatoryDialog from 'src/components/admin/PrintLeaveApplicationSignatoryDialog.vue'
 import { generateLeaveFormPdf } from 'src/utils/leave-form-pdf'
 import { generateCocApplicationPdf, isReviewedCocApplicationPrintable } from 'src/utils/coc-form-pdf'
+import { formatPhDateLong } from 'src/utils/ph-date'
 import { api } from 'src/boot/axios'
 
 const $q = useQuasar()
@@ -126,7 +127,7 @@ function extractSingleApplicationFromPayload(payload) {
 }
 
 function formatDate(dateStr) {
-  return new Date(dateStr).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })
+  return formatPhDateLong(dateStr)
 }
 
 function isCocApplicationRecord(record) {

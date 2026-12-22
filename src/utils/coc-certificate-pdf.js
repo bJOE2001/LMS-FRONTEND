@@ -1,5 +1,6 @@
 import pdfMake from 'pdfmake/build/pdfmake'
 import pdfFonts from 'pdfmake/build/vfs_fonts'
+import { formatPhDate, formatPhDateLong, getPhYmdParts } from './ph-date'
 
 pdfMake.vfs = pdfFonts.pdfMake?.vfs || pdfFonts
 
@@ -37,14 +38,7 @@ function tryParseDate(value) {
 }
 
 function formatDateLong(value) {
-  const parsed = tryParseDate(value)
-  if (!parsed) return normalizeText(value)
-
-  return parsed.toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  })
+  return formatPhDateLong(value) || normalizeText(value)
 }
 
 function toBase64(url) {
@@ -87,9 +81,7 @@ function resolveTotalHours(app) {
 }
 
 function resolveMonthLabel(app) {
-  const parsed = tryParseDate(app?.hr_action_at || app?.hrActionAt)
-  if (!parsed) return ''
-  return parsed.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+  return formatPhDate(app?.hr_action_at || app?.hrActionAt, { month: 'long', year: 'numeric' })
 }
 
 function resolveDateIssued(app) {
@@ -118,10 +110,10 @@ function resolveValidUntil(app, dateIssued) {
   const parsedExplicitValidity = tryParseDate(explicitValidity)
   if (parsedExplicitValidity) return parsedExplicitValidity
 
-  const issued = tryParseDate(dateIssued)
-  if (!issued) return ''
+  const issuedParts = getPhYmdParts(dateIssued)
+  if (!issuedParts) return ''
 
-  return new Date(issued.getFullYear() + 1, issued.getMonth(), issued.getDate())
+  return `${issuedParts.year + 1}-${String(issuedParts.month).padStart(2, '0')}-${String(issuedParts.day).padStart(2, '0')}`
 }
 
 function resolveHrmoValidatorName(app) {

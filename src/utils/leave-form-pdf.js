@@ -22,6 +22,7 @@ import {
 import { resolveRecommendationSignatoryByApplicantType } from './signatory-rules/recommendation-signatory'
 import { resolveSpMemberApprovedForSignatory } from './signatory-rules/sp-member-signatory'
 import { api } from 'boot/axios'
+import { formatPhDate, formatPhDateLong, formatPhIsoDate } from './ph-date'
 
 // pdfmake v0.3.x font initialization
 pdfMake.vfs = pdfFonts.pdfMake?.vfs || pdfFonts
@@ -464,21 +465,13 @@ function resolveSickSpecifyValue(value = '') {
 
 function fmtDate(dateStr) {
   if (!dateStr) return ''
-  return new Date(dateStr).toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  })
+  return formatPhDate(dateStr)
 }
 
 /** Long date for Date of Filing: e.g. "February 17, 2026" */
 function fmtDateLong(dateStr) {
   if (!dateStr) return ''
-  return new Date(dateStr).toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  })
+  return formatPhDateLong(dateStr)
 }
 
 /** Read last, first, and middle name directly from structured fields without parsing employee_name. */
@@ -1752,13 +1745,7 @@ function toHalfDayPortionMap(value) {
 }
 
 function toDateKey(value) {
-  if (!value) return null
-  const parsedDate = new Date(value)
-  if (Number.isNaN(parsedDate.getTime())) return null
-  const year = parsedDate.getFullYear()
-  const month = String(parsedDate.getMonth() + 1).padStart(2, '0')
-  const day = String(parsedDate.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
+  return formatPhIsoDate(value) || null
 }
 
 function toDateKeyMap(value) {

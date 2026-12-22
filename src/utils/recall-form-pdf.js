@@ -5,6 +5,7 @@ import {
   getDepartmentHeadSignature,
   getMayorSignature,
 } from './department-head-signature'
+import { formatPhDateLong } from './ph-date'
 
 pdfMake.vfs = pdfFonts.pdfMake?.vfs || pdfFonts
 
@@ -35,15 +36,7 @@ function toBase64(url) {
 
 function formatDateLong(value) {
   if (!value) return ''
-
-  const parsed = new Date(value)
-  if (Number.isNaN(parsed.getTime())) return normalizeText(value)
-
-  return parsed.toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  })
+  return formatPhDateLong(value) || normalizeText(value)
 }
 
 function buildHeader(logoBase64) {

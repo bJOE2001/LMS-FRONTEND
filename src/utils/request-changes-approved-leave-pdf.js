@@ -4,6 +4,7 @@ import {
   enrichAppWithDepartmentHead,
   getRecommendationSignatory,
 } from './department-head-signature'
+import { formatPhDate, formatPhIsoDate, getPhYmdParts } from './ph-date'
 
 pdfMake.vfs = pdfFonts.pdfMake?.vfs || pdfFonts
 
@@ -170,13 +171,7 @@ function parseSelectedDatesValue(value) {
 }
 
 function toIsoDateString(dateValue) {
-  const parsed = new Date(dateValue)
-  if (Number.isNaN(parsed.getTime())) return ''
-
-  const year = parsed.getFullYear()
-  const month = String(parsed.getMonth() + 1).padStart(2, '0')
-  const day = String(parsed.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
+  return formatPhIsoDate(dateValue)
 }
 
 function normalizeIsoDateList(values) {
@@ -188,23 +183,27 @@ function normalizeIsoDateList(values) {
 }
 
 function enumerateInclusiveDateRange(startDateValue, endDateValue) {
-  const startDate = new Date(startDateValue)
-  const endDate = new Date(endDateValue)
-  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) return []
+  const startParts = getPhYmdParts(startDateValue)
+  const endParts = getPhYmdParts(endDateValue)
+  if (!startParts || !endParts) return []
 
-  const first = startDate <= endDate ? startDate : endDate
-  const last = startDate <= endDate ? endDate : startDate
+  const startMs = Date.UTC(startParts.year, startParts.month - 1, startParts.day)
+  const endMs = Date.UTC(endParts.year, endParts.month - 1, endParts.day)
+  const firstMs = startMs <= endMs ? startMs : endMs
+  const lastMs = startMs <= endMs ? endMs : startMs
 
   const dates = []
-  const cursor = new Date(first.getFullYear(), first.getMonth(), first.getDate())
-  const limit = new Date(last.getFullYear(), last.getMonth(), last.getDate())
+  const cursor = new Date(firstMs)
 
-  while (cursor <= limit) {
-    dates.push(toIsoDateString(cursor))
-    cursor.setDate(cursor.getDate() + 1)
+  while (cursor.getTime() <= lastMs) {
+    const year = cursor.getUTCFullYear()
+    const month = String(cursor.getUTCMonth() + 1).padStart(2, '0')
+    const day = String(cursor.getUTCDate()).padStart(2, '0')
+    dates.push(`${year}-${month}-${day}`)
+    cursor.setUTCDate(cursor.getUTCDate() + 1)
   }
 
-  return dates.filter(Boolean)
+  return dates
 }
 
 function resolveDateSetFromSource(source) {
@@ -221,14 +220,7 @@ function resolveDateSetFromSource(source) {
 }
 
 function formatDate(value) {
-  const parsed = new Date(value)
-  if (Number.isNaN(parsed.getTime())) return normalizeText(value)
-
-  return parsed.toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  })
+  return formatPhDate(value) || normalizeText(value)
 }
 
 function getPendingUpdatePayload(app) {
@@ -398,14 +390,13 @@ function formatGroupedInclusiveDateLines(dateValues, expandConsecutiveDays = fal
   )
 
   for (const rawDate of sortedDates) {
-    const isoDate = toIsoDateString(rawDate)
-    const parsedDate = isoDate ? new Date(`${isoDate}T12:00:00`) : new Date(rawDate)
-    if (Number.isNaN(parsedDate.getTime())) continue
+    const parts = getPhYmdParts(rawDate)
+    if (!parts) continue
 
-    const monthName = parsedDate.toLocaleDateString('en-US', { month: 'short' })
-    const year = parsedDate.getFullYear()
-    const day = parsedDate.getDate()
-    const groupKey = `${year}-${parsedDate.getMonth()}`
+    const monthName = formatPhDate(rawDate, { month: 'short' })
+    const year = parts.year
+    const day = parts.day
+    const groupKey = `${year}-${parts.month - 1}`
 
     if (!groupedByMonthYear.has(groupKey)) {
       groupedByMonthYear.set(groupKey, { monthName, year, days: [] })

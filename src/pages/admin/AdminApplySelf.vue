@@ -705,6 +705,7 @@ import { useAuthStore } from 'stores/auth-store'
 import { resolveApiErrorMessage } from 'src/utils/http-error-message'
 import { useSickIllnessOptions } from 'src/composables/useSickIllnessOptions'
 import { useSpecialPrivilegeReasons } from 'src/composables/useSpecialPrivilegeReasons'
+import { useServerDate } from 'src/composables/useServerDate'
 import { saveLocalLeaveApplicationDetails } from 'src/utils/leave-application-local-details'
 import {
   getApplicationBlockingDates,
@@ -908,13 +909,15 @@ const resolvedSickIllness = computed(() => {
   return String(form.value.sickSpecifyOther || '').trim()
 })
 
-const today = new Date()
+const { serverTodayIso, syncServerToday, getServerTodayDate } = useServerDate()
+const today = computed(() => getServerTodayDate())
+let hasUserNavigatedCalendar = false
 const calendarView = ref({
-  year: today.getFullYear(),
-  month: today.getMonth() + 1,
+  year: today.value.getFullYear(),
+  month: today.value.getMonth() + 1,
 })
 const todayFormatted = computed(() => {
-  return today.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })
+  return today.value.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })
 })
 
 const dialogEmployeeName = computed(() => {
@@ -1365,11 +1368,13 @@ async function refreshLatestApplications() {
 }
 
 function handleLatestApplicationsFocusRefresh() {
+  void syncServerToday()
   refreshLatestApplications().catch(() => {})
 }
 
 function handleLatestApplicationsVisibilityRefresh() {
   if (document.visibilityState !== 'visible') return
+  void syncServerToday()
   refreshLatestApplications().catch(() => {})
 }
 
@@ -1582,7 +1587,16 @@ onMounted(async () => {
   form.value.salary = u?.rate_mon || u?.salary || ''
 
   try {
-    const { data } = await api.get('/admin/leave-credits')
+    const [{ data }] = await Promise.all([
+      api.get('/admin/leave-credits'),
+      syncServerToday(),
+    ])
+    if (!hasUserNavigatedCalendar) {
+      calendarView.value = {
+        year: today.value.getFullYear(),
+        month: today.value.getMonth() + 1,
+      }
+    }
     const resolvedSalary = parseSalary(data?.rate_mon ?? data?.salary)
     if (resolvedSalary) {
       form.value.salary = resolvedSalary
@@ -2359,6 +2373,7 @@ function getCalendarInformationalMessage(dateStr) {
 }
 
 function onCalendarNavigation({ year, month }) {
+  hasUserNavigatedCalendar = true
   calendarView.value = { year, month }
   clearCalendarDateWarning()
   syncLockedDateDecorations()
@@ -2607,8 +2622,7 @@ function resolveSickLeaveDisplayPayMode() {
     return 'with_pay'
   }
 
-  const nowDate = new Date()
-  const filedDate = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate())
+  const filedDate = getServerTodayDate()
   if (filedDate < firstAbsentDate) {
     return 'with_pay'
   }
@@ -3135,6 +3149,11 @@ const maxDaysWarning = computed(() => {
   return getMaxDaysWarningForTotal(selectedDateTotalDays.value)
 })
 
+watch(serverTodayIso, () => {
+  applyCtoDisplayPayStatusPolicy()
+  applySickLeaveDisplayPayStatusPolicy()
+})
+
 watch(selectedDates, (dates) => {
   const normalized = normalizeSelectedDates(dates)
   if (JSON.stringify(normalized) !== JSON.stringify(dates)) {
@@ -3476,8 +3495,7 @@ async function onSubmit() {
       }
 
       const firstAvailmentDate = parseIsoDateValue(sortedSelectedDatesPayload[0])
-      const nowDate = new Date()
-      const filedDate = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate())
+      const filedDate = getServerTodayDate()
       const workingDaysBeforeAvailment = countWorkingDaysFromFiledDateBeforeDate(
         filedDate,
         firstAvailmentDate,

@@ -5,17 +5,14 @@ import {
   getRecommendationSignatory,
 } from 'src/utils/department-head-signature'
 import { mergeLocalLeaveApplicationDetails } from 'src/utils/leave-application-local-details'
+import { formatPhDateLong } from 'src/utils/ph-date'
 
 // Register fonts for pdfmake 0.3.x
 pdfMake.addVirtualFileSystem(pdfFonts)
 
 function formatDate(dateStr) {
   if (!dateStr) return ''
-  return new Date(dateStr).toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  })
+  return formatPhDateLong(dateStr)
 }
 
 function parseObjectCandidate(value) {

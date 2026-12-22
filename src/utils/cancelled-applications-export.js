@@ -1,6 +1,7 @@
 import pdfMake from 'pdfmake/build/pdfmake.js'
 import pdfFonts from 'pdfmake/build/vfs_fonts.js'
 import { exportReportsMonitoringExcel } from 'src/utils/reports-monitoring-export.js'
+import { formatPhDate } from 'src/utils/ph-date.js'
 
 pdfMake.vfs = pdfFonts.pdfMake?.vfs || pdfFonts
 
@@ -37,7 +38,7 @@ function formatDates(dates) {
   if (!Array.isArray(dates) || dates.length === 0) return 'N/A'
   return dates
     .map((d) =>
-      new Date(d).toLocaleDateString('en-US', {
+      formatPhDate(d, {
         month: 'short',
         day: '2-digit',
         year: 'numeric',
@@ -48,13 +49,13 @@ function formatDates(dates) {
 
 function formatDateDisplay(dateValue) {
   if (!dateValue) return 'N/A'
-  const parsed = new Date(dateValue)
-  if (isNaN(parsed.getTime())) return String(dateValue)
-  return parsed.toLocaleDateString('en-US', {
-    month: 'short',
-    day: '2-digit',
-    year: 'numeric',
-  })
+  return (
+    formatPhDate(dateValue, {
+      month: 'short',
+      day: '2-digit',
+      year: 'numeric',
+    }) || String(dateValue)
+  )
 }
 
 function buildExportFilename(reportLabel, extension) {

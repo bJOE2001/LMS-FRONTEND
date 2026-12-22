@@ -224,6 +224,7 @@ import HrManpowerPieChart from 'components/charts/HrManpowerPieChart.vue'
 import HrLeaveTrendAreaChart from 'components/charts/HrLeaveTrendAreaChart.vue'
 import HrLeaveTypeLineChart from 'components/charts/HrLeaveTypeLineChart.vue'
 import { resolveApiErrorMessage } from 'src/utils/http-error-message'
+import { formatPhIsoDate } from 'src/utils/ph-date'
 
 const $q = useQuasar()
 const router = useRouter()
@@ -479,22 +480,11 @@ function isCancelledApplication(app) {
 }
 
 function toIsoDate(value) {
-  const rawValue = String(value || '').trim()
-  if (!rawValue) return ''
-
-  const matched = rawValue.match(/^(\d{4}-\d{2}-\d{2})/)
-  if (matched) return matched[1]
-
-  const parsedDate = new Date(rawValue)
-  if (Number.isNaN(parsedDate.getTime())) return ''
-  const year = parsedDate.getFullYear()
-  const month = String(parsedDate.getMonth() + 1).padStart(2, '0')
-  const day = String(parsedDate.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
+  return formatPhIsoDate(value)
 }
 
 function getCurrentIsoDate() {
-  return toIsoDate(new Date())
+  return formatPhIsoDate(Date.now())
 }
 
 function resolveKpiDateRange(value) {

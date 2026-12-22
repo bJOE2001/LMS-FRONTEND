@@ -1,6 +1,7 @@
 import pdfMake from 'pdfmake/build/pdfmake.js'
 import pdfFonts from 'pdfmake/build/vfs_fonts.js'
 import { exportReportsMonitoringExcel } from 'src/utils/reports-monitoring-export.js'
+import { formatPhDate } from 'src/utils/ph-date.js'
 
 pdfMake.vfs = pdfFonts.pdfMake?.vfs || pdfFonts
 
@@ -35,7 +36,9 @@ function formatEmployeeName(row) {
 
 function formatDates(dates) {
   if (!Array.isArray(dates) || dates.length === 0) return ''
-  return dates.map(d => new Date(d).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' })).join(', ')
+  return dates
+    .map((d) => formatPhDate(d, { month: 'short', day: '2-digit', year: 'numeric' }))
+    .join(', ')
 }
 
 function buildExportFilename(reportLabel, extension) {
@@ -137,7 +140,7 @@ export function exportReceivingExcel(applications, dateRangeLabel = 'Date Range'
     { name: 'inclusive_dates', label: 'Inclusive Dates', field: (row) => formatDates(row.selected_dates) },
     { name: 'received_at', label: 'Date Received', field: (row) => {
         if (!row.received_at) return ''
-        return new Date(row.received_at).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' })
+        return formatPhDate(row.received_at, { month: 'short', day: '2-digit', year: 'numeric' })
     } },
   ]
   
@@ -174,7 +177,7 @@ export async function exportReceivingPdf(applications, dateRangeLabel = 'Date Ra
       { text: row.leave_type_name || '', alignment: 'center' },
       { text: formatDates(row.selected_dates), alignment: 'center' },
       { 
-        text: row.received_at ? new Date(row.received_at).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }) : '',
+        text: row.received_at ? formatPhDate(row.received_at, { month: 'short', day: '2-digit', year: 'numeric' }) : '',
         alignment: 'center'
       },
     ]

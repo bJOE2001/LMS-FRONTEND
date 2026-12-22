@@ -199,6 +199,7 @@
 </template>
 
 <script setup>
+import { formatPhDate } from 'src/utils/ph-date'
 import { ref, computed, onMounted, watch, useAttrs } from 'vue'
 import { api } from 'src/boot/axios'
 
@@ -651,11 +652,7 @@ function openDateDialog(date) {
 }
 
 function formatDate(dateStr) {
-  return new Date(dateStr).toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  })
+  return formatPhDate(dateStr)
 }
 
 function getCalendarTotalTooltip(date, count) {

@@ -1,6 +1,7 @@
 import pdfMake from 'pdfmake/build/pdfmake.js'
 import pdfFonts from 'pdfmake/build/vfs_fonts.js'
 import { exportReportsMonitoringExcel } from 'src/utils/reports-monitoring-export.js'
+import { formatPhDate } from 'src/utils/ph-date.js'
 
 pdfMake.vfs = pdfFonts.pdfMake?.vfs || pdfFonts
 
@@ -35,7 +36,9 @@ function formatEmployeeName(row) {
 
 function formatDates(dates) {
   if (!Array.isArray(dates) || dates.length === 0) return ''
-  return dates.map(d => new Date(d).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' })).join(', ')
+  return dates
+    .map((d) => formatPhDate(d, { month: 'short', day: '2-digit', year: 'numeric' }))
+    .join(', ')
 }
 
 function buildExportFilename(reportLabel, extension) {
@@ -138,7 +141,7 @@ export function exportReleasingExcel(applications, dateRangeLabel = 'Date Range'
     { name: 'released_at', label: 'Date Released', field: (row) => {
         const releasedAt = row.released_at || row.releasedAt || row.hr_released_at
         if (!releasedAt) return ''
-        return new Date(releasedAt).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' })
+        return formatPhDate(releasedAt, { month: 'short', day: '2-digit', year: 'numeric' })
     } },
   ]
   
@@ -176,7 +179,7 @@ export async function exportReleasingPdf(applications, dateRangeLabel = 'Date Ra
       { text: row.leave_type_name || '', alignment: 'center' },
       { text: formatDates(row.selected_dates), alignment: 'center' },
       { 
-        text: releasedAt ? new Date(releasedAt).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }) : '',
+        text: releasedAt ? formatPhDate(releasedAt, { month: 'short', day: '2-digit', year: 'numeric' }) : '',
         alignment: 'center'
       },
     ]

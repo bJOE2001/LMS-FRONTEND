@@ -18,6 +18,7 @@ import {
   normalizeIsoDate,
   parseInclusiveDateText,
 } from 'src/utils/leave-date-locking'
+import { PH_TIME_ZONE, formatPhDate, formatPhIsoDate, getPhYmdParts } from 'src/utils/ph-date'
 
 const mobileApplicationColumnWidths = {
   employee: '180px',
@@ -437,11 +438,7 @@ export function useAdminApplicationsPage() {
 
   function formatDate(dateStr) {
     if (!dateStr) return ''
-    return new Date(dateStr).toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-    })
+    return formatPhDate(dateStr)
   }
 
   function formatDateTime(dateStr) {
@@ -460,6 +457,7 @@ export function useAdminApplicationsPage() {
       day: 'numeric',
       hour: 'numeric',
       minute: '2-digit',
+      timeZone: PH_TIME_ZONE,
     })
   }
 
@@ -1999,37 +1997,31 @@ export function useAdminApplicationsPage() {
   }
 
   function toIsoDateString(dateValue) {
-    const date = new Date(dateValue)
-    if (Number.isNaN(date.getTime())) return null
-    const year = date.getFullYear()
-    const month = String(date.getMonth() + 1).padStart(2, '0')
-    const day = String(date.getDate()).padStart(2, '0')
-    return `${year}-${month}-${day}`
+    return formatPhIsoDate(dateValue) || null
   }
 
   function enumerateInclusiveDateRange(startDateValue, endDateValue) {
-    const startDate = new Date(startDateValue)
-    const endDate = new Date(endDateValue)
-    if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) return []
+    const startParts = getPhYmdParts(startDateValue)
+    const endParts = getPhYmdParts(endDateValue)
+    if (!startParts || !endParts) return []
 
-    const firstDate = new Date(startDate)
-    const lastDate = new Date(endDate)
-    if (firstDate > lastDate) {
-      const tempDate = new Date(firstDate)
-      firstDate.setTime(lastDate.getTime())
-      lastDate.setTime(tempDate.getTime())
-    }
+    const startMs = Date.UTC(startParts.year, startParts.month - 1, startParts.day)
+    const endMs = Date.UTC(endParts.year, endParts.month - 1, endParts.day)
+    const firstMs = startMs <= endMs ? startMs : endMs
+    const lastMs = startMs <= endMs ? endMs : startMs
 
     const dates = []
-    const cursor = new Date(firstDate.getFullYear(), firstDate.getMonth(), firstDate.getDate())
-    const last = new Date(lastDate.getFullYear(), lastDate.getMonth(), lastDate.getDate())
+    const cursor = new Date(firstMs)
 
-    while (cursor <= last) {
-      dates.push(toIsoDateString(cursor))
-      cursor.setDate(cursor.getDate() + 1)
+    while (cursor.getTime() <= lastMs) {
+      const year = cursor.getUTCFullYear()
+      const month = String(cursor.getUTCMonth() + 1).padStart(2, '0')
+      const day = String(cursor.getUTCDate()).padStart(2, '0')
+      dates.push(`${year}-${month}-${day}`)
+      cursor.setUTCDate(cursor.getUTCDate() + 1)
     }
 
-    return dates.filter(Boolean)
+    return dates
   }
 
   function formatGroupedInclusiveDateLines(dateValues, expandConsecutiveDays = false) {
@@ -2041,13 +2033,13 @@ export function useAdminApplicationsPage() {
     )
 
     for (const rawDate of sortedDates) {
-      const parsedDate = new Date(rawDate)
-      if (Number.isNaN(parsedDate.getTime())) continue
+      const parts = getPhYmdParts(rawDate)
+      if (!parts) continue
 
-      const monthName = parsedDate.toLocaleDateString('en-US', { month: 'short' })
-      const year = parsedDate.getFullYear()
-      const day = parsedDate.getDate()
-      const groupKey = `${year}-${parsedDate.getMonth()}`
+      const monthName = formatPhDate(rawDate, { month: 'short' })
+      const year = parts.year
+      const day = parts.day
+      const groupKey = `${year}-${parts.month - 1}`
 
       if (!groupedByMonthYear.has(groupKey)) {
         groupedByMonthYear.set(groupKey, { monthName, year, days: [] })
@@ -3746,13 +3738,13 @@ export function useAdminApplicationsPage() {
 
   function getDateSearchValues(dateValue) {
     if (!dateValue) return []
-    const date = new Date(dateValue)
-    if (Number.isNaN(date.getTime())) return [String(dateValue)]
+    const parts = getPhYmdParts(dateValue)
+    if (!parts) return [String(dateValue)]
 
-    const monthLong = date.toLocaleDateString('en-US', { month: 'long' })
-    const monthShort = date.toLocaleDateString('en-US', { month: 'short' })
-    const day = date.getDate()
-    const year = date.getFullYear()
+    const monthLong = formatPhDate(dateValue, { month: 'long' })
+    const monthShort = formatPhDate(dateValue, { month: 'short' })
+    const day = parts.day
+    const year = parts.year
 
     return [
       monthLong,

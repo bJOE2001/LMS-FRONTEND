@@ -259,6 +259,7 @@ import {
   isBlockingLeaveApplication,
   getApplicationBlockingDates,
 } from 'src/utils/leave-date-locking'
+import { formatPhIsoDate } from 'src/utils/ph-date'
 
 const props = defineProps({
   modelValue: {
@@ -867,19 +868,7 @@ function toIsoDate(value) {
     return formatIsoDate(value)
   }
 
-  const raw = String(value || '').trim()
-  if (!raw) return ''
-
-  const normalized = raw.replace(/\//g, '-')
-  const isoMatch = normalized.match(/^(\d{4}-\d{2}-\d{2})/)
-  if (isoMatch) return isoMatch[1]
-
-  const parsed = new Date(raw)
-  if (Number.isNaN(parsed.getTime())) return ''
-  const year = parsed.getFullYear()
-  const month = String(parsed.getMonth() + 1).padStart(2, '0')
-  const day = String(parsed.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
+  return formatPhIsoDate(value)
 }
 
 function normalizeSelectedDates(value) {

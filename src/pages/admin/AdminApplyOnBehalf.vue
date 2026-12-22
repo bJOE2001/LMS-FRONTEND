@@ -621,6 +621,26 @@
                       • {{ formatSelectedDayCount(selectedDateCreditTotalDays) }} day(s) deductible
                     </template>
                   </div>
+                  <q-banner
+                    v-if="futureYearResettableNotice"
+                    dense
+                    rounded
+                    class="q-mt-sm text-caption"
+                    :class="
+                      futureYearResettableNotice.tone === 'warning'
+                        ? 'bg-orange-1 text-orange-10'
+                        : 'bg-blue-1 text-blue-10'
+                    "
+                  >
+                    <template #avatar>
+                      <q-icon
+                        :name="futureYearResettableNotice.icon"
+                        :color="futureYearResettableNotice.tone === 'warning' ? 'orange-8' : 'primary'"
+                        size="xs"
+                      />
+                    </template>
+                    {{ futureYearResettableNotice.message }}
+                  </q-banner>
                 </div>
               </div>
             </div>
@@ -705,6 +725,7 @@ import { useAuthStore } from 'stores/auth-store'
 import { resolveApiErrorMessage } from 'src/utils/http-error-message'
 import { useSickIllnessOptions } from 'src/composables/useSickIllnessOptions'
 import { useSpecialPrivilegeReasons } from 'src/composables/useSpecialPrivilegeReasons'
+import { useServerDate } from 'src/composables/useServerDate'
 import { saveLocalLeaveApplicationDetails } from 'src/utils/leave-application-local-details'
 import {
   getApplicationBlockingDates,
@@ -897,13 +918,15 @@ const resolvedSickIllness = computed(() => {
   return String(form.value.sickSpecifyOther || '').trim()
 })
 
-const today = new Date()
+const { serverTodayIso, syncServerToday, getServerTodayDate } = useServerDate()
+const today = computed(() => getServerTodayDate())
+let hasUserNavigatedCalendar = false
 const calendarView = ref({
-  year: today.getFullYear(),
-  month: today.getMonth() + 1,
+  year: today.value.getFullYear(),
+  month: today.value.getMonth() + 1,
 })
 const todayFormatted = computed(() => {
-  return today.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })
+  return today.value.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })
 })
 
 const dialogEmployeeName = computed(() => {
@@ -1329,11 +1352,13 @@ async function refreshDepartmentApplications() {
 }
 
 function handleDepartmentApplicationsFocusRefresh() {
+  void syncServerToday()
   refreshDepartmentApplications().catch(() => {})
 }
 
 function handleDepartmentApplicationsVisibilityRefresh() {
   if (document.visibilityState !== 'visible') return
+  void syncServerToday()
   refreshDepartmentApplications().catch(() => {})
 }
 
@@ -1477,7 +1502,14 @@ function shouldShowLeaveTypeOption(leaveType) {
   if (getLeaveBalanceTypeKey(leaveType?.name) !== FORCED_LEAVE_TYPE_KEY) return true
 
   const balanceValue = getLeaveTypeBalanceValue(leaveType)
-  return balanceValue === null || balanceValue > 0
+  if (balanceValue === null || balanceValue > 0) return true
+
+  const futureEntry = selectedEmployeeRecord.value?.future_year_quotas?.[String(leaveType?.id ?? '')]
+  if (!futureEntry?.resets_yearly) return false
+
+  return Object.values(futureEntry.quotas_by_year || {}).some(
+    (entry) => Number.isFinite(Number(entry?.available_days)) && Number(entry.available_days) > 0,
+  )
 }
 
 function sortLeaveTypeOptions(leaveTypes) {
@@ -1515,7 +1547,14 @@ onMounted(async () => {
   try {
     const [{ data }] = await Promise.all([
       api.get('/admin/employees-for-leave'),
+      syncServerToday(),
     ])
+    if (!hasUserNavigatedCalendar) {
+      calendarView.value = {
+        year: today.value.getFullYear(),
+        month: today.value.getMonth() + 1,
+      }
+    }
     employees.value = data.employees
     allLeaveTypes.value = data.leave_types
     await refreshDepartmentApplications()
@@ -1642,8 +1681,124 @@ function resolvePendingLeaveDaysForTypeKey(leaveTypeKey) {
     .reduce((total, application) => total + getApplicationRequestedDayCount(application), 0)
 }
 
+const selectedFutureYearResettableMeta = computed(() => {
+  const leaveTypeId = String(form.value.leaveTypeId ?? '').trim()
+  const entry = leaveTypeId
+    ? selectedEmployeeRecord.value?.future_year_quotas?.[leaveTypeId] ?? null
+    : null
+
+  if (!entry || !entry.resets_yearly) {
+    return {
+      isResettableYearly: false,
+      activeYear: today.value.getFullYear(),
+      hasFutureYearDates: false,
+      hasCurrentYearDates: false,
+      isPureFutureYear: false,
+      futureYears: [],
+      primaryFutureYear: null,
+      availableFutureCredits: null,
+    }
+  }
+
+  const activeYear = Number.isFinite(Number(entry.active_year))
+    ? Number(entry.active_year)
+    : today.value.getFullYear()
+  const futureYearSet = new Set()
+  let hasCurrentYearDates = false
+
+  sortedSelectedDates.value.forEach((dateKey) => {
+    const yearPart = Number(String(dateKey || '').slice(0, 4))
+    if (!Number.isFinite(yearPart) || yearPart < 2000) return
+    if (yearPart > activeYear) {
+      futureYearSet.add(yearPart)
+    } else {
+      hasCurrentYearDates = true
+    }
+  })
+
+  const futureYears = [...futureYearSet].sort((a, b) => a - b)
+  const hasFutureYearDates = futureYears.length > 0
+  const isPureFutureYear = hasFutureYearDates && !hasCurrentYearDates
+  const primaryFutureYear = futureYears.length === 1 ? futureYears[0] : null
+
+  let availableFutureCredits = null
+  if (primaryFutureYear !== null) {
+    const yearEntry = entry.quotas_by_year?.[String(primaryFutureYear)]
+    const rawAvailable = yearEntry && Number.isFinite(Number(yearEntry.available_days))
+      ? Number(yearEntry.available_days)
+      : Number.isFinite(Number(entry.max_days))
+        ? Number(entry.max_days)
+        : null
+    if (rawAvailable !== null) {
+      availableFutureCredits = Math.max(rawAvailable, 0)
+    }
+  }
+
+  return {
+    isResettableYearly: true,
+    activeYear,
+    hasFutureYearDates,
+    hasCurrentYearDates,
+    isPureFutureYear,
+    futureYears,
+    primaryFutureYear,
+    availableFutureCredits,
+  }
+})
+
+const futureYearResettableNotice = computed(() => {
+  const meta = selectedFutureYearResettableMeta.value
+  if (!meta.isResettableYearly || !meta.hasFutureYearDates) {
+    return null
+  }
+
+  const leaveLabel = String(selectedLeaveTypeName.value || '').trim() || 'this leave'
+  if (meta.hasCurrentYearDates) {
+    const futureLabel = meta.futureYears.join(', ')
+    return {
+      tone: 'warning',
+      icon: 'warning',
+      message: `You selected both ${meta.activeYear} and ${futureLabel} dates for ${leaveLabel}. Please file ${meta.activeYear} and ${futureLabel} dates separately if the ${meta.activeYear} balance is 0 so future dates use the ${futureLabel} credits.`,
+    }
+  }
+
+  if (meta.futureYears.length > 1) {
+    return {
+      tone: 'warning',
+      icon: 'warning',
+      message: `Please file each future year (${meta.futureYears.join(', ')}) as a separate application.`,
+    }
+  }
+
+  if (meta.availableFutureCredits === null) {
+    return null
+  }
+
+  return {
+    tone: 'info',
+    icon: 'event_available',
+    message: `Using ${meta.primaryFutureYear} ${leaveLabel} credits (${Number(meta.availableFutureCredits).toFixed(3)} remaining). It will deduct on the Jan 1, ${meta.primaryFutureYear} reset and will not affect the ${meta.activeYear} balance.`,
+  }
+})
+
 const availableSelectedLeaveBalance = computed(() => {
   const leaveTypeKey = getLeaveBalanceTypeKey(selectedLeaveTypeName.value)
+  const futureMeta = selectedFutureYearResettableMeta.value
+  if (
+    futureMeta.isPureFutureYear
+    && futureMeta.primaryFutureYear !== null
+    && Number.isFinite(futureMeta.availableFutureCredits)
+  ) {
+    if (leaveTypeKey === FORCED_LEAVE_TYPE_KEY) {
+      const vacationAvailableBalance = resolveAvailableLeaveBalanceForTypeKey(VACATION_LEAVE_TYPE_KEY) ?? 0
+      if (futureMeta.availableFutureCredits <= 0 || vacationAvailableBalance <= 0) return 0
+
+      return Math.max(0, Math.min(futureMeta.availableFutureCredits, vacationAvailableBalance))
+    }
+
+    return Math.max(0, futureMeta.availableFutureCredits)
+  }
+
   const selectedAvailableBalance = resolveAvailableLeaveBalanceForTypeKey(leaveTypeKey)
   if (selectedAvailableBalance === null) return null
 
@@ -1699,7 +1854,7 @@ function getLeaveBalanceWarningForTotal(totalDays) {
   const withoutPayDays = Math.max(totalDays - availableSelectedLeaveBalance.value, 0)
   const withPayDays = Math.max(totalDays - withoutPayDays, 0)
 
-  if (pendingSelectedLeaveDays.value > 0) {
+  if (!selectedFutureYearResettableMeta.value.isPureFutureYear && pendingSelectedLeaveDays.value > 0) {
     return `This employee already has ${formatDayCountValue(pendingSelectedLeaveDays.value)} day(s) of ${selectedLeaveTypeName.value} pending. Automatic split for this request: ${formatDayCountValue(withPayDays)} day(s) WP and ${formatDayCountValue(withoutPayDays)} day(s) WOP.`
   }
 
@@ -2364,6 +2519,7 @@ function getCalendarInformationalMessage(dateStr) {
 }
 
 function onCalendarNavigation({ year, month }) {
+  hasUserNavigatedCalendar = true
   calendarView.value = { year, month }
   clearCalendarDateWarning()
   syncLockedDateDecorations()
@@ -2612,8 +2768,7 @@ function resolveSickLeaveDisplayPayMode() {
     return 'with_pay'
   }
 
-  const nowDate = new Date()
-  const filedDate = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate())
+  const filedDate = getServerTodayDate()
   if (filedDate < firstAbsentDate) {
     return 'with_pay'
   }
@@ -3140,6 +3295,11 @@ const maxDaysWarning = computed(() => {
   return getMaxDaysWarningForTotal(selectedDateTotalDays.value)
 })
 
+watch(serverTodayIso, () => {
+  applyCtoDisplayPayStatusPolicy()
+  applySickLeaveDisplayPayStatusPolicy()
+})
+
 watch(selectedDates, (dates) => {
   const normalized = normalizeSelectedDates(dates)
   if (JSON.stringify(normalized) !== JSON.stringify(dates)) {
@@ -3482,8 +3642,7 @@ async function onSubmit() {
       }
 
       const firstAvailmentDate = parseIsoDateValue(sortedSelectedDatesPayload[0])
-      const nowDate = new Date()
-      const filedDate = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate())
+      const filedDate = getServerTodayDate()
       const workingDaysBeforeAvailment = countWorkingDaysFromFiledDateBeforeDate(
         filedDate,
         firstAvailmentDate,

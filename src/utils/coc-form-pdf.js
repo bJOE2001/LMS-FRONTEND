@@ -1,6 +1,7 @@
 import pdfMake from 'pdfmake/build/pdfmake'
 import pdfFonts from 'pdfmake/build/vfs_fonts'
 import { enrichAppWithDepartmentHead, getDepartmentHeadSignature } from './department-head-signature'
+import { formatPhDate } from './ph-date'
 
 pdfMake.vfs = pdfFonts.pdfMake?.vfs || pdfFonts
 
@@ -32,13 +33,13 @@ function tryParseDate(value) {
 }
 
 function formatDateForRow(value) {
-  const parsedDate = tryParseDate(value)
-  if (!parsedDate) return normalizeText(value)
-  return parsedDate.toLocaleDateString('en-US', {
-    month: 'short',
-    day: '2-digit',
-    year: 'numeric',
-  })
+  return (
+    formatPhDate(value, {
+      month: 'short',
+      day: '2-digit',
+      year: 'numeric',
+    }) || normalizeText(value)
+  )
 }
 
 function parseTimeToMinutesOfDay(value) {
